@@ -274,33 +274,17 @@ class ChannelConfigRegistry:
         conn.commit()
 
     def seed_defaults(self):
-        """Seeds the default retry policy, an identity shared mapping, and a
-        demo channel. Only runs when the tables are empty."""
-        now = _now_iso()
+        """Seeds the built-in ``default`` retry policy. Only runs when the
+        ``retry_policies`` table is empty.
+
+        Channels and shared steps are intentionally NOT seeded: a fresh install
+        starts with no channels and no shared steps, and the operator creates
+        exactly what they need."""
         with self._get_conn() as conn:
             if conn.execute("SELECT COUNT(*) FROM retry_policies").fetchone()[0] == 0:
                 conn.execute(
                     "INSERT INTO retry_policies (retry_policy_id, max_retries, base_backoff_seconds, description) VALUES (?, ?, ?, ?)",
                     ("default", 3, 2, "default: 3 retries, 2s base backoff"),
-                )
-            if conn.execute("SELECT COUNT(*) FROM shared_steps").fetchone()[0] == 0:
-                conn.execute(
-                    "INSERT INTO shared_steps (kind, id, version, config, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    ("mapping", "identity", 1, json.dumps({"rules": []}),
-                     "identity mapping (no changes)", now, now),
-                )
-            if conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0] == 0:
-                conn.execute(
-                    """
-                    INSERT INTO channels (channel_id, name, enabled, status, concurrency,
-                        inbound_transport, inbound_transport_config, inbound_codec, outbound_codec,
-                        destination, destination_config, retry_policy_id, pipeline)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    ("his_to_lis", "HIS to LIS demo", 0, "paused", 1,
-                     "http_webhook", json.dumps({}), "json", "json", "http",
-                     json.dumps({"endpoint_url": "http://localhost:9000/lis"}),
-                     "default", "[]"),
                 )
             conn.commit()
 

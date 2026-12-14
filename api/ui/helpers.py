@@ -98,7 +98,7 @@ _MESSAGE_STATE_PILL = {
 }
 
 _DEFAULT_HEALTH = {
-    "depth": 0, "in_flight": 0, "delivered_cache": 0, "dead_letter": 0,
+    "received": 0, "depth": 0, "in_flight": 0, "delivered_cache": 0, "dead_letter": 0,
     "retries": 0, "last_delivered_at": None, "last_error_at": None,
     "delivered_5m": 0, "dnpm": 0.0, "load_state": "ok",
 }
@@ -136,11 +136,13 @@ def channel_health(configs: dict, queue) -> dict:
             h["dead_letter"] = r["dead_letter"] or 0
         for r in conn.execute("""
             SELECT channel_id,
+                COALESCE(SUM(CASE WHEN event='queued' THEN 1 ELSE 0 END), 0) AS received,
                 COALESCE(SUM(CASE WHEN event='retry_scheduled' THEN 1 ELSE 0 END), 0) AS retries,
                 MAX(CASE WHEN event='delivered' THEN at END) AS last_delivered_at,
                 MAX(CASE WHEN event IN ('retry_scheduled','dead_lettered') THEN at END) AS last_error_at
             FROM audit_log GROUP BY channel_id"""):
             h = health.setdefault(r["channel_id"], dict(_DEFAULT_HEALTH))
+            h["received"] = r["received"] or 0
             h["retries"] = r["retries"] or 0
             h["last_delivered_at"] = r["last_delivered_at"]
             h["last_error_at"] = r["last_error_at"]

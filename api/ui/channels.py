@@ -77,11 +77,15 @@ def get_ui_channels():
 
     for cid, info in configs.items():
         h = health[cid]
-        pill_class = "pill-running" if info.get("status") == "running" else "pill-paused"
-        status_label = "Running" if info.get("status") == "running" else "Paused"
-        btn_action = "pause" if info.get("status") == "running" else "resume"
-        btn_label = "Pause" if info.get("status") == "running" else "Resume"
-        btn_class = "btn" if info.get("status") == "running" else "btn btn-primary"
+        # A channel is only truly live when it is both enabled and running:
+        # `enabled` is the hard on/off gate the engine honours, so a disabled
+        # channel shown as "Running" would be misleading (nothing would start).
+        is_running = info.get("enabled", True) and info.get("status") == "running"
+        pill_class = "pill-running" if is_running else "pill-paused"
+        status_label = "Running" if is_running else "Paused"
+        btn_action = "pause" if is_running else "resume"
+        btn_label = "Pause" if is_running else "Resume"
+        btn_class = "btn" if is_running else "btn btn-primary"
 
         inbound_transport = info.get("inbound_transport") or "manual"
 
@@ -96,44 +100,34 @@ def get_ui_channels():
         safe_name = _esc(info.get("name") or cid)
         safe_type = _esc(info.get("destination") or "none")
         safe_ingestion_type = _esc(inbound_transport)
+        dlq_style = "color: var(--status-red); font-weight: bold;" if h["dead_letter"] else ""
 
         rows_html += f"""
         <tr>
-            <td style="width:50%;">
+            <td style="width:26%;">
                 <a class="entry-link" href="/channels/{safe_cid}/messages" title="Browse and inspect messages for this channel"><strong>{safe_name}</strong></a> <span class="pill {load_class[h['load_state']]}" title="Channel health: {load_label[h['load_state']]}">{load_label[h['load_state']]}</span><br>
                 <small style="color: #64748b;">in: {safe_ingestion_type} \u00b7 out: {safe_type}</small><br>
-                <small>queue: <b style="color:{depth_color[h['load_state']]};" title="Messages waiting to be processed">{h['depth']}</b> \u00b7 <span title="Total retry attempts across messages">retries: {h['retries']}</span> \u00b7 <span title="Messages that failed all retries (dead-lettered)">dlq: {h['dead_letter']}</span> \u00b7 <span title="Messages currently being processed">in-flight: {h['in_flight']}</span></small><br>
                 <small style="color: #475569;">{last_line}</small>
             </td>
             <td><span class="pill {pill_class}" title="Channel is {status_label.lower()}">{status_label}</span></td>
+            <td><b>{h['received']}</b></td>
+            <td><b style="color:{depth_color[h['load_state']]};" title="Messages waiting to be processed">{h['depth']}</b></td>
+            <td>{h['in_flight']}</td>
+            <td style="{dlq_style}">{h['dead_letter']}</td>
+            <td>{h['delivered_cache']}</td>
+            <td>{h['dnpm']:.1f}</td>
             <td>
-                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                    <button class="{btn_class}"
-                            hx-post="/ui/channels/{safe_cid}/{btn_action}"
-                            hx-target="#channel-table-body"
-                            title="{btn_label} message processing for this channel">
-                        {btn_label}
-                    </button>
-                    <button class="btn"
-                            hx-get="/ui/channels/{safe_cid}/edit"
-                            hx-target="#editor-container"
-                            hx-on:htmx:after-request="if(event.detail.successful) switchTab('editor')"
-                            title="Modify this channel's configuration">
-                        Edit
-                    </button>
-                    <button class="btn btn-danger"
-                            hx-delete="/ui/channels/{safe_cid}"
-                            hx-confirm="Are you sure you want to delete channel &#39;{safe_cid}&#39;?"
-                            hx-target="#channel-table-body"
-                            title="Permanently delete this channel and its message history">
-                        Delete
-                    </button>
-                </div>
+                <button class="{btn_class}"
+                        hx-post="/ui/channels/{safe_cid}/{btn_action}"
+                        hx-target="closest tbody"
+                        title="{btn_label} message processing for this channel">
+                    {btn_label}
+                </button>
             </td>
         </tr>
         """
     if not rows_html:
-        return ('<tr><td colspan="3" class="empty-state" style="padding:28px 20px;">'
+        return ('<tr><td colspan="9" class="empty-state" style="padding:28px 20px;">'
                 '<h3>No channels configured yet</h3>'
                 '<p>A channel ingests data from a source (webhook, file, database), optionally '
                 'transforms it with mappings and enrichments, and delivers it to a destination.</p>'
@@ -144,22 +138,91 @@ def get_ui_channels():
     return rows_html
 
 
+@bp.route("/ui/channels/simple")
+def get_ui_channels_simple():
+    """Lightweight channel list for the Manage/Channels tab: name, status, actions."""
+    return _simple_channel_rows()
+
+
+def _simple_channel_rows():
+    configs = registry.load_all_configs()
+    rows_html = ""
+    for cid, info in configs.items():
+        # Deploy must offer to *enable* a channel, not just un-pause it: the
+        # engine never spawns workers while enabled=0, so treat a disabled
+        # channel as not running and route it through the resume action.
+        running = info.get("enabled", True) and info.get("status") == "running"
+        safe_cid = _esc(cid, quote=True)
+        safe_name = _esc(info.get("name") or cid)
+        pill_class = "pill-running" if running else "pill-paused"
+        status_label = "Running" if running else "Paused"
+        btn_action = "pause" if running else "resume"
+        btn_label = "Disable" if running else "Deploy"
+        btn_class = "btn" if running else "btn btn-primary"
+        rows_html += f"""
+        <tr>
+            <td>
+                <button type="button" class="entry-link"
+                        hx-get="/ui/channels/{safe_cid}/edit"
+                        hx-target="#editor-container"
+                        hx-on:htmx:after-request="if(event.detail.successful) switchTab('editor')"
+                        style="background:none; border:none; padding:0; cursor:pointer; font:inherit; text-align:left; color: var(--accent-blue);">
+                    <strong>{safe_name}</strong>
+                </button>
+                <br><small style="color:#64748b;">{safe_cid}</small>
+            </td>
+            <td><span class="pill {pill_class}">{status_label}</span></td>
+            <td>
+                <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    <button class="{btn_class}" hx-post="/ui/channels/{safe_cid}/{btn_action}?simple=1"
+                            hx-target="closest tbody"
+                            title="{btn_label} this channel">{btn_label}</button>
+                    <button class="btn btn-danger" hx-delete="/ui/channels/{safe_cid}?simple=1"
+                            hx-confirm="Delete channel &#39;{safe_cid}&#39;? This cannot be undone."
+                            hx-target="closest tbody"
+                            title="Delete this channel">Delete</button>
+                </div>
+            </td>
+        </tr>"""
+    if not rows_html:
+        return ('<tr><td colspan="3" class="empty-state" style="padding:24px;">'
+                '<h3>No channels yet</h3>'
+                '<p>Click &ldquo;+ Add Channel&rdquo; to create one.</p></td></tr>')
+    return rows_html
+
+
 # ---------------------------------------------------------------------------
 # Toggle channel
 # ---------------------------------------------------------------------------
 
 @bp.route("/ui/channels/<channel_id>/<action>", methods=["POST"])
 def toggle_channel(channel_id, action):
-    status = "paused" if action == "pause" else "running"
+    # 'pause' is a soft pause: stop ingestion + processing but leave `enabled`
+    # untouched so the operator's enable setting isn't silently lost.
+    # 'resume' (a.k.a. Deploy) must *start* the channel, which requires
+    # enabled=1 AND status='running' — `enabled` is the hard gate the engine
+    # checks before spawning workers, so flipping status alone does nothing
+    # for a disabled channel.
     try:
         with queue._get_conn() as conn:
-            conn.execute("UPDATE channels SET status = ? WHERE channel_id = ?", (status, channel_id))
+            if action == "pause":
+                conn.execute(
+                    "UPDATE channels SET status = 'paused' WHERE channel_id = ?",
+                    (channel_id,),
+                )
+            else:
+                conn.execute(
+                    "UPDATE channels SET status = 'running', enabled = 1 WHERE channel_id = ?",
+                    (channel_id,),
+                )
             conn.commit()
     except Exception as e:
         print(f"[Error] Failed to toggle channel status: {e}")
 
     registry.load_all_configs()
     sync_webhooks()
+    if request.args.get("simple"):
+        return _simple_channel_rows()
     return get_ui_channels()
 
 
@@ -193,6 +256,8 @@ def delete_channel(channel_id):
         sync_webhooks()
     except Exception as e:
         print(f"[Error] Failed to delete channel: {e}")
+    if request.args.get("simple"):
+        return _simple_channel_rows()
     return get_ui_channels()
 
 

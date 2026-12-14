@@ -65,22 +65,67 @@ header .status-tag {
     border: 1px solid #b91c1c; color: #fff;
 }
 
-.tab-bar { display: flex; gap: 6px; margin-bottom: -1px; padding-left: 10px; }
+/* ---- modal (unsaved-changes guard) ---- */
+.modal-backdrop {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+}
+.modal {
+    background: #fff; border-radius: 8px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.35);
+    width: min(460px, 92vw); padding: 20px 22px;
+}
+.modal h3 { font-size: 16px; font-weight: 700; color: var(--text-main); margin-bottom: 8px; }
+.modal p { font-size: 13px; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
-.tab {
-    background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
-    border: 1px solid var(--panel-border); border-bottom: none;
-    padding: 9px 20px; font-weight: bold; color: #1e293b; cursor: pointer;
-    border-top-left-radius: 5px; border-top-right-radius: 5px;
-    font-size: 13px; text-shadow: 0 1px 0 #f1f5f9;
+/* ---- left navigation rail (icon-only) ---- */
+.app-shell {
+    display: flex; gap: 18px; align-items: flex-start;
 }
 
-.tab.active {
-    background: #fff; color: var(--accent-blue); border-bottom: 1px solid #fff;
-    position: relative; z-index: 2;
+.side-nav {
+    flex: 0 0 208px; width: 208px;
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 8px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    position: sticky; top: 20px; align-self: flex-start; z-index: 5;
+}
+
+.nav-item {
+    position: relative;
+    display: flex; align-items: center; justify-content: flex-start;
+    gap: 10px;
+    width: 100%; height: 42px; padding: 0 12px;
+    border: none; border-radius: 6px;
+    background: transparent; color: #475569;
+    cursor: pointer; font-family: inherit; text-decoration: none;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.nav-item:hover { background: #e2e8f0; color: #0f172a; }
+
+.nav-item:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
+
+.nav-item.active {
+    background: var(--accent-blue); color: #fff;
+    box-shadow: 0 1px 3px rgba(2,132,199,0.4);
+}
+
+.nav-item svg { flex-shrink: 0; }
+
+.nav-item .nav-label {
+    font-size: 13px; font-weight: 600; line-height: 1.2;
+    white-space: nowrap;
 }
 
 .main-window {
+    flex: 1; min-width: 0;
     background: #fff; border: 1px solid var(--panel-border); border-radius: 5px;
     box-shadow: 0 1px 4px rgba(0,0,0,0.1); padding: 20px; position: relative; z-index: 1;
 }
@@ -103,7 +148,8 @@ header .status-tag {
 
 .section-body { padding: 16px; }
 
-table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; }
+table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; table-layout: fixed; }
+table.data-table th:first-child { width: 24%; }
 
 table.data-table th {
     background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
@@ -112,7 +158,29 @@ table.data-table th {
     text-shadow: 0 1px 0 #fff;
 }
 
-table.data-table td { padding: 9px 12px; border: 1px solid #e2e8f0; vertical-align: middle; }
+table.data-table td { padding: 9px 12px; border: 1px solid #e2e8f0; vertical-align: middle; overflow-wrap: break-word; }
+
+/* scrollable message list with a sticky header (fixed height: no jump when filtering) */
+.messages-scroll { height: 30vh; overflow-y: auto; }
+.messages-scroll thead th { position: sticky; top: 0; z-index: 1; }
+
+/* Channel messages: keep the list short so the Message Inspector gets the room. */
+#split-inspector { min-height: 45vh; }
+#split-inspector .code-block-dark { min-height: 45vh; }
+
+/* Message Inspector tabs (Source / Destination) */
+.msg-tabs { display: flex; gap: 6px; border-bottom: 2px solid #e2e8f0; margin-bottom: 12px; }
+.msg-tab {
+    background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -2px;
+    padding: 8px 14px; font-size: 12px; font-weight: 600; color: #64748b; cursor: pointer;
+    font-family: inherit; display: inline-flex; align-items: center; gap: 6px;
+}
+.msg-tab:hover { color: #334155; }
+.msg-tab.active { color: var(--accent-blue); border-bottom-color: var(--accent-blue); }
+.msg-tab.has-error { color: var(--status-red); }
+.msg-tab.has-error.active { color: var(--status-red); border-bottom-color: var(--status-red); }
+.msg-pane { display: none; }
+.msg-pane.active { display: block; }
 
 input, textarea, select {
     padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px;
@@ -192,10 +260,28 @@ input, textarea, select {
 
 .grid-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
 
+/* DLQ table: scroll horizontally instead of squishing its columns. */
+.dlq-table { min-width: 560px; }
+
 @media (max-width: 900px) {
+    .app-shell { flex-direction: column; gap: 12px; }
+    .side-nav {
+        flex: 0 0 auto; width: 100%; flex-direction: row;
+        position: static; padding: 6px; gap: 4px;
+    }
+    .nav-item {
+        flex: 1; justify-content: center; gap: 6px;
+        height: 42px; padding: 0 8px;
+    }
+    .nav-item.active { box-shadow: none; }
+    .nav-item .nav-label { font-size: 11px; }
     .grid-2col { grid-template-columns: 1fr; }
     .metric-grid { grid-template-columns: repeat(2, 1fr); }
     body > div[style*="grid-template-columns:1fr 1fr"] { grid-template-columns: 1fr !important; }
+}
+
+@media (max-width: 560px) {
+    .nav-item .nav-label { display: none; }
 }
 
 /* ---- entry links ---- */
@@ -281,6 +367,7 @@ table.data-table tr:nth-child(even) { background-color: #f8fafc; }
 .cf-req{color:#dc2626}
 .cf-input,.cf-ta{width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;font-family:inherit;background:#fff;color:#0f172a;transition:border-color .15s;box-sizing:border-box;margin-top:3px}
 .cf-input:focus,.cf-ta:focus{outline:none;border-color:#0284c7;box-shadow:0 0 0 3px rgba(2,132,199,.12)}
+.cf-invalid{border-color:var(--status-red)!important;box-shadow:0 0 0 3px rgba(220,38,38,.15)!important}
 .cf-input[readonly]{background:#f8fafc;color:#94a3b8;cursor:default}
 .cf-ta{resize:vertical;font-family:"Courier New",monospace;font-size:11px;min-height:60px}
 

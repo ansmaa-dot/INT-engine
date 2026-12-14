@@ -1,24 +1,29 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Channel Messages — {{ channel_name }} — Integration Engine</title>
-    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
-    <link rel="stylesheet" href="/static/engine.css">
-</head>
-<body>
-  <div class="page-wrap">
+{% extends "base.html" %}
 
+{% block title %}Channel Messages — {{ channel_name }} — Integration Engine{% endblock %}
+
+{% block header %}
     <header>
         <h1><span>&#9881;</span> {{ channel_name }}
             <span class="pill-badge {{ 'pill-badge-running' if channel_status == 'running' else 'pill-badge-paused' }}">{{ channel_status }}</span>
         </h1>
         <div style="display:flex; align-items:center; gap:12px;">
             <code style="font-size:11px; color:#38bdf8;">{{ channel_id }}</code>
+            <button class="btn btn-primary" type="button"
+                    hx-get="/channels/{{ channel_id }}/messages/body"
+                    hx-target="#messages-table-body" hx-swap="innerHTML"
+                    hx-include="#messages-search, #messages-limit"
+                    title="Reload the message list">&#8635; Refresh</button>
             <a class="btn btn-primary" href="/">&#8592; Dashboard</a>
         </div>
     </header>
+{% endblock %}
+
+{% block content %}
+  <div class="app-shell">
+    {% set active = '' %}
+    {% include "_side_nav.html" %}
+    <div class="main-window">
 
     <div class="section-box" style="margin-bottom:12px;">
         <div class="section-header-row">
@@ -39,23 +44,43 @@
     <div class="section-box">
         <div class="section-header-row">
             <h2 style="border-bottom:none;">Recent Messages</h2>
-            <span style="font-size:11px; color:var(--text-muted); padding:9px 0;">click a row to inspect its Source / Destination payloads</span>
+            <div style="display:flex; align-items:center; gap:8px; padding:6px 0;">
+                <input type="text" id="messages-search" name="q" placeholder="Search messages&hellip;"
+                       hx-get="/channels/{{ channel_id }}/messages/body"
+                       hx-trigger="input changed delay:350ms, search"
+                       hx-target="#messages-table-body" hx-swap="innerHTML"
+                       hx-include="#messages-limit"
+                       style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; min-width:220px;">
+                <select id="messages-limit" name="limit" title="Maximum messages to show"
+                        hx-get="/channels/{{ channel_id }}/messages/body"
+                        hx-trigger="change"
+                        hx-target="#messages-table-body" hx-swap="innerHTML"
+                        hx-include="#messages-search"
+                        style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="200">200</option>
+                </select>
+                <span style="font-size:11px; color:var(--text-muted);">click a row to inspect</span>
+            </div>
         </div>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>State</th>
-                    <th>Trace ID</th>
-                    <th>Attempts</th>
-                    <th>Received</th>
-                    <th>Payload Preview</th>
-                    <th>Error</th>
-                </tr>
-            </thead>
-            <tbody id="messages-table-body"
-                   hx-get="/channels/{{ channel_id }}/messages/body"
-                   hx-trigger="load, every 5s"></tbody>
-        </table>
+        <div class="messages-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>State</th>
+                        <th>Trace ID</th>
+                        <th>Attempts</th>
+                        <th>Received</th>
+                        <th>Payload Preview</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody id="messages-table-body"
+                       hx-get="/channels/{{ channel_id }}/messages/body"
+                       hx-trigger="load"></tbody>
+            </table>
+        </div>
     </div>
 
     <div class="section-box">
@@ -65,8 +90,11 @@
         </div>
     </div>
 
-  </div>
+    </div><!-- /.main-window -->
+  </div><!-- /.app-shell -->
+{% endblock %}
 
+{% block scripts %}
   <script>
     let _selectedTrace = null;
 
@@ -74,6 +102,16 @@
         _selectedTrace = row.getAttribute('data-trace-id');
         const rows = document.querySelectorAll('#messages-table-body tr');
         rows.forEach((r) => r.classList.toggle('row-selected', r === row));
+    }
+
+    // Switch the Message Inspector between the Source and Destination tabs.
+    function showMsgPane(btn, key) {
+        var root = document.getElementById('split-inspector');
+        if (!root) return;
+        root.querySelectorAll('.msg-tab').forEach(function (b) { b.classList.toggle('active', b === btn); });
+        root.querySelectorAll('.msg-pane').forEach(function (p) {
+            p.classList.toggle('active', p.getAttribute('data-pane') === key);
+        });
     }
 
     document.body.addEventListener('htmx:afterSwap', function (evt) {
@@ -89,5 +127,4 @@
         }
     });
   </script>
-</body>
-</html>
+{% endblock %}

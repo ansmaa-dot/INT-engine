@@ -13,6 +13,23 @@
                 e.detail.headers['X-CSRFToken'] = meta.getAttribute('content');
             }
         });
+
+        // Left-nav rail: on the dashboard, switch panels in place; on any other
+        // page, fall through to the link's href (/?tab=<id>).
+        function navClick(evt, tabId) {
+            if (typeof window.switchTab === 'function') {
+                if (evt) { evt.preventDefault(); }
+                // Unsaved-changes guard: leaving the editor with a dirty form.
+                if (window.editorDirty && tabId !== 'editor' &&
+                        typeof window.editorRequestLeave === 'function') {
+                    window.editorRequestLeave(tabId);
+                    return false;
+                }
+                window.switchTab(tabId);
+                return false;
+            }
+            return true;
+        }
     </script>
     <link rel="stylesheet" href="/static/engine.css">
     {% block head %}{% endblock %}
@@ -23,7 +40,7 @@
     <header>
         <h1><span>&#9881;</span> Integration Engine Dashboard</h1>
         <div style="display: flex; align-items: center; gap: 12px;">
-            <div class="status-tag" hx-get="/health" hx-trigger="load, every 5s">
+            <div class="status-tag" hx-get="/health" hx-trigger="load">
                 Engine: <strong>--</strong> &nbsp;|&nbsp; Channels: <strong>--</strong>
             </div>
         </div>

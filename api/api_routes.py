@@ -49,15 +49,24 @@ def simulate_test_messages():
     # reuse get_ui_metrics from the channels blueprint
     from api.ui.channels import get_ui_metrics
 
+    # There is no built-in demo channel any more, so simulate against the
+    # first configured channel; if none exist there is nothing to target.
+    configs = registry.load_all_configs()
+    if not configs:
+        return jsonify({
+            "error": "No channels configured — create a channel before simulating messages."
+        }), 400
+    channel_id = next(iter(configs))
+
     queue.enqueue(
         Envelope(
-            channel_id="his_to_lis",
+            channel_id=channel_id,
             raw=json.dumps({"order_id": 9001, "doctor_username": "dr_smith", "test": "COMPREHENSIVE_METABOLIC"}),
         )
     )
 
     queue.enqueue(
-        Envelope(channel_id="his_to_lis", raw=json.dumps({"test": "LIPID_PANEL"}))
+        Envelope(channel_id=channel_id, raw=json.dumps({"test": "LIPID_PANEL"}))
     )
 
     return get_ui_metrics()

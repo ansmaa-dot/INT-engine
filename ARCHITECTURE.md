@@ -27,7 +27,7 @@ through a single, transport-independent **canonical model**.
 | Auth | `core/auth_manager.py` | api_key / basic / bearer / OAuth2 client-credentials |
 | Config registry | `engine/config_loader.py` | declarative channels + versioned reusable definitions |
 | Worker daemon | `engine/main.py` | per-channel workers, ingestion lifecycle, stuck-claim reclaim |
-| Control plane / UI | `api/app.py` → blueprints in `api/ui/` | dashboard, tabbed channel editor, DLQ, audit trail, message inspector |
+| Control plane / UI | `api/app.py` → blueprints in `api/ui/` | nav-rail dashboard (overview, channels, definitions), message browser + inspector, DLQ, audit trail, 4-step channel editor |
 
 ## 2. Running it
 
@@ -53,14 +53,15 @@ api/
   ui/
     __init__.py
     helpers.py                   # UI utilities: escape, ago, payload/error formatting, channel_health
-    channels.py                  # Blueprint: /ui/metrics, /ui/channels/*, form renderer, save
-    definitions.py               # Blueprint: /ui/defs/* (mappings, enrichments, retry policies)
-    messages.py                  # Blueprint: /channels/<id>/messages/* (browse + split inspector)
+    channels.py                  # Blueprint: /ui/metrics, /ui/channels/* (incl. /simple), form renderer, save, toggle
+    definitions.py               # Blueprint: /ui/defs/* (shared steps, retry policies)
+    messages.py                  # Blueprint: /channels/<id>/messages/* (search + limit, tabbed inspector)
     dlq.py                       # Blueprint: /ui/dlq/*, /ui/audit, /api/audit/*
     templates/
-      index.html                 # dashboard (channels, metrics, DLQ, audit lookup, editor tabs)
-      channel_form.html          # tabbed 4-step channel editor (Basic → Source → Pipeline → Destination)
-      channel_messages.html      # per-channel messages + split Source|Destination inspector
+      _side_nav.html             # shared left nav rail (Dashboard / Inspector / Channels / Definitions)
+      index.html                 # dashboard shell: nav rail + Overview / Inspector / Channels / Definitions panels
+      channel_form.html          # 4-step channel editor (Basic → Source → Pipeline → Destination) + validation, field catalog, unsaved guard
+      channel_messages.html      # per-channel message browser (search + limit) + tabbed Source / Destination / Errors inspector
 config/
   auth_profiles.json(.example) # API keys/tokens (NEVER stored in channel config)
 core/
@@ -439,18 +440,25 @@ concurrent workers/processes). Tables: `queue` (current state),
 A channel is **orchestration only**:
 
 ```text
-Inbound Transport + Inbound Codec + [Enrichment ref] + [Mapping ref]
-+ Outbound Codec + Destination + Retry Policy ref [+ optional semantics]
+Inbound Transport + Inbound Codec + ordered pipeline steps
++ Outbound Codec + Destination + Retry Policy ref
 ```
+
+The `pipeline` is an ordered JSON array of typed steps (`enrich` / `transform` /
+`filter` / `assert`), each either **inline** (config in the array) or **shared**
+(a pinned `{"kind", "id", "version"}` reference into `shared_steps`). Every save
+appends resolved per-step snapshots to the immutable `pipeline_steps` history
+keyed by stable `step_id` + version.
 
 Reusable definitions live in dedicated, **versioned** tables:
 
-- `mappings` — `(mapping_id, version)` → JSON rules (canonical paths).
-- `enrichments` — `(enrichment_id, version)` → lookup definition.
+- `shared_steps` — `(kind, id, version)` → JSON config (mapping / enrichment /
+  filter / assert).
+- `pipeline_steps` — immutable per-step snapshots keyed by `step_id` + version.
 - `retry_policies` — `retry_policy_id` → `{max_retries, base_backoff_seconds}`.
 
-Editing a mapping/enrichment creates a **new version row**; channels pin a
-specific version, so a change never silently alters consumers.
+Editing a shared step creates a **new version row**; channels pin a specific
+version, so a change never silently alters consumers.
 
 `ChannelConfigRegistry`:
 
@@ -459,14 +467,21 @@ specific version, so a change never silently alters consumers.
   silent fallback, e.g. no implicit `passthrough` codec).
 - `build_runner()` / `build_ingestion()` turn a validated config into live
   objects (used by both the worker daemon and tests).
-- `seed_defaults()` seeds a demo channel (`his_to_lis`) and a `default` retry
-  policy + `identity` mapping on first run.
+- `seed_defaults()` seeds only the built-in `default` retry policy on first run;
+  channels and shared steps start empty.
 
 ## 15. Worker daemon (`engine/main.py`)
 
-- Config-sync loop every 2s: for each enabled channel starts `concurrency`
-  worker threads (`_worker_loop`), each draining the shared queue. Paused or
-  disabled channels stop their workers and ingestion.
+- Config-sync loop every 2s reconciles the live process to the DB. For each
+  **enabled** channel it ensures `concurrency` worker threads exist
+  (`_worker_loop`), each draining the shared queue.
+- **`enabled` vs `status`:** `enabled` is the hard gate — when false no workers,
+  ingestion node, or webhook route is created, and any existing worker thread
+  exits. `status='paused'` is a soft pause for an enabled channel: worker
+  threads stay alive but idle (they don't dequeue), background ingestion is
+  stopped, and webhook routes are unregistered; resuming reuses the existing
+  threads. The UI's Resume/Deploy sets `enabled=1` **and** `status='running'`
+  (so it can start a disabled channel); Pause only flips `status`.
 - Starts background **ingestion** nodes for `mllp` / `http_poller` /
   `file_watcher` / `db_poller` (webhooks live on the Flask app).
 - Runs the **reclaim loop** every 30s (§13).
@@ -477,14 +492,14 @@ The Flask control plane was refactored from a single `api/app.py` (~1100 lines)
 into **domain blueprints** with a shared-singleton pattern:
 
 ```
-api/app.py            (84 lines) — create_app() factory, blueprint registration, /, /health
-api/deps.py           (47 lines) — module-level singletons (queue, registry, webhooks, sync_webhooks)
-api/ui/helpers.py     (157 lines) — _esc, ago, codec_label, pretty_payload, error_*, channel_health
-api/ui/channels.py    (367 lines) — Blueprint: /ui/metrics, /ui/channels/*, tabbed form, save
-api/ui/definitions.py (178 lines) — Blueprint: /ui/defs/* (mappings, enrichments, retry policies)
-api/ui/messages.py    (141 lines) — Blueprint: /channels/<id>/messages/*, split inspector
+api/app.py            (108 lines) — create_app() factory, blueprint registration, /, /health
+api/deps.py           (50 lines)  — module-level singletons (queue, registry, webhooks, sync_webhooks)
+api/ui/helpers.py     (165 lines) — _esc, ago, codec_label, pretty_payload, error_*, channel_health
+api/ui/channels.py    (648 lines) — Blueprint: /ui/metrics, /ui/channels/* (incl. /simple), 4-step form, save/toggle
+api/ui/definitions.py (125 lines) — Blueprint: /ui/defs/* (shared steps, retry policies)
+api/ui/messages.py    (203 lines) — Blueprint: /channels/<id>/messages/* (search, limit, tabbed inspector)
 api/ui/dlq.py         (161 lines) — Blueprint: /ui/dlq/*, /ui/audit, /api/audit/*
-api/api_routes.py     (62 lines)  — Blueprint: /api/ingest, /api/config/validate, /ui/test/simulate
+api/api_routes.py     (72 lines)  — Blueprint: /api/ingest, /api/config/validate, /ui/test/simulate
 ```
 
 **Shared singleton pattern:** `api/deps.py` holds module-level `queue`, `registry`,
@@ -492,17 +507,27 @@ api/api_routes.py     (62 lines)  — Blueprint: /api/ingest, /api/config/valida
 any blueprint is imported, so every blueprint can do `from api.deps import queue`
 and always see the live instance (Python module singletons are mutated in-place).
 
-## 17. Tabbed channel editor (`channel_form.html`)
+## 17. 4-step channel editor (`channel_form.html`)
 
 The channel creation/edit form uses a **4-step wizard** rendered from a Jinja2
 template (replacing ~200 lines of Python f-strings):
 
 ```
-Step 1 — Basic      → Channel ID, Name, Status, Concurrency, Enabled
-Step 2 — Source     → Inbound Transport dropdown + Codec + context-aware Connection fields
-Step 3 — Pipeline   → Outbound Codec, Mapping ref, Enrichment ref, Retry Policy, Business Rules
-Step 4 — Destination → Destination dropdown + context-aware Connection fields
+Step 1 — Basic       → Channel ID, Name, Status, Concurrency, Enabled
+Step 2 — Source      → Inbound Transport + Codec, context-aware Connection fields, Available Fields (codec hints)
+Step 3 — Pipeline    → Outbound Codec, ordered Step Chain (transform / enrich / filter / assert), Retry Policy
+Step 4 — Destination → Destination + context-aware Connection fields
 ```
+
+**Authoring guardrails (client-side):** each step validates its required /
+number / port / URL / channel-ID-shape fields before *Next*, showing an inline
+summary and focusing the first bad field. The form tracks dirty state and
+intercepts nav-rail tab changes with a Stay / Discard / Save & continue modal
+(plus a `beforeunload` guard). The **Available Fields** panel lists the
+canonical field catalog (`core/field_catalog.py`) for the selected inbound
+codec, with per-codec source hints (e.g. `PID-5`, `Patient.name.text`); clicking
+a chip copies its canonical path — the same catalog `validate_channel_definition`
+enforces at save time.
 
 **Context-aware fields:** Instead of generic JSON textareas, each transport and
 destination type gets its own structured field group that appears/hides when the
@@ -524,18 +549,23 @@ visible group into hidden JSON inputs before HTMX submit.
 | `mllp` | Host, Port |
 | `sftp` | Host, Port, Username, Password, Private Key Path/Passphrase, Remote Dir, Timeout |
 
-## 18. Dashboard & inspector CSS
+## 18. Dashboard, nav rail & inspector CSS
 
-The dashboard (`index.html`) includes all CSS classes needed by HTMX fragments
-swapped into the Inspector panel — error banners, trace disclosure blocks,
-pane layouts, message metadata rows, and codec badges — so nothing renders
-unstyled regardless of whether the fragment came from the dashboard or the
-standalone channel-messages page.
+The dashboard (`index.html`) and the shared left nav rail (`_side_nav.html`,
+`.side-nav` / `.nav-item`) include all CSS classes needed by HTMX fragments
+swapped into the panels — error banners, trace disclosure blocks, the tabbed
+message inspector (`.msg-tabs` / `.msg-pane`), message metadata rows, and codec
+badges — so nothing renders unstyled regardless of whether the fragment came
+from the dashboard or a standalone page. Panel data refreshes on demand via the
+`dashboardRefresh` event (the header Refresh button) instead of interval
+polling; the channel-messages CSS (`channel_messages.html`, `engine.css`) reuses
+the same classes.
 
 ## 19. Persistence schema (SQLite, `queue.db`)
 
 - `channels` — channel row + inbound/outbound codec + reusable-definition refs.
-- `mappings` / `enrichments` / `retry_policies` — versioned reusable defs.
+- `shared_steps` / `pipeline_steps` / `retry_policies` — versioned reusable
+  definitions and immutable per-step snapshots.
 - `queue(trace_id PK, channel_id, state, attempts, raw, inbound_codec,
   canonical, error, created_at, next_retry_at, idempotency_key, claimed_at,
   claim_token)`.
@@ -579,9 +609,17 @@ Run: `python -m pytest -q`.
 - **UI update** — readable codec labels, HL7-aware payload rendering, and codec
   badges in the Source|Destination inspector.
 - **UI refactor (Pass 6)** — `api/app.py` split into domain blueprints
-  (§16), 4-step tabbed channel editor with context-aware per-transport/destination
+  (§16), 4-step channel editor with context-aware per-transport/destination
   fields replacing generic JSON textareas (§17), missing CSS classes added to
   dashboard for inspector fragments (§18), Definitions tab added to dashboard.
+- **UI overhaul (Pass 7)** — shared left nav rail (`_side_nav.html`) with
+  `/?tab=` deep links; on-demand refresh replaces HTMX interval polling;
+  dashboard gains Received / Queue / In-flight / DLQ / Delivered / Rate columns
+  and a **Channels** management tab (`/ui/channels/simple`); per-channel message
+  search + page size and a tabbed Source / Destination / Errors inspector;
+  enforced pause/enable lifecycle (Resume/Deploy sets `enabled` + `status`;
+  disabled channels never spawn workers, paused ones idle); seeding reduced to
+  the built-in `default` retry policy.
 
 ## 22. Known limitations / next steps
 

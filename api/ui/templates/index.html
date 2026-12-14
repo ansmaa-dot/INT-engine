@@ -6,28 +6,28 @@
     <header>
         <h1><span>&#9881;</span> Integration Engine Dashboard</h1>
         <div style="display: flex; align-items: center; gap: 12px;">
-            <div class="status-tag" hx-get="/health" hx-trigger="load, every 5s">
+            <div class="status-tag" hx-get="/health" hx-trigger="load, dashboardRefresh from:body">
                 Engine: <strong>--</strong> &nbsp;|&nbsp; Channels: <strong>--</strong>
             </div>
+            <button class="btn btn-primary" type="button" onclick="refreshDashboard()"
+                    title="Reload engine status, metrics, channels, and DLQ">&#8635; Refresh</button>
         </div>
     </header>
 {% endblock %}
 
 {% block content %}
 
-    <div class="tab-bar">
-        <div class="tab active" id="tab-btn-dashboard" onclick="switchTab('dashboard')" title="View channel status, metrics, and manage channels">Channel Control</div>
-        <div class="tab" id="tab-btn-inspector" onclick="switchTab('inspector')" title="View dead-letter queue and trace messages by ID">Engine Inspector</div>
-        <div class="tab" id="tab-btn-editor" onclick="switchTab('editor')" title="Create or modify a channel configuration">Add / Edit Channel</div>
-        <div class="tab" id="tab-btn-defs" onclick="switchTab('defs')" title="Manage reusable mappings, enrichments, and retry policies">Definitions</div>
-    </div>
+    <div class="app-shell">
 
-    <div class="main-window">
+        {% set active = 'dashboard' %}
+        {% include "_side_nav.html" %}
+
+        <div class="main-window">
 
         <!-- Dashboard Panel -->
-        <div id="panel-dashboard">
-            <!-- Metrics (Real-time DB counts polling every 2s) -->
-            <div class="metric-grid" hx-get="/ui/metrics" hx-trigger="load, every 2s" hx-swap="innerHTML">
+        <div id="panel-dashboard" role="tabpanel" aria-labelledby="tab-btn-dashboard">
+            <!-- Metrics (refreshed on demand via the header Refresh button) -->
+            <div class="metric-grid" hx-get="/ui/metrics" hx-trigger="load, dashboardRefresh from:body" hx-swap="innerHTML">
                 <div class="metric-card"><div class="val">-</div><div class="lbl" title="Channels that are running and not degraded">Healthy Channels</div></div>
                 <div class="metric-card"><div class="val">-</div><div class="lbl" title="Messages waiting to be processed">Queue Depth</div></div>
                 <div class="metric-card"><div class="val">-</div><div class="lbl" title="Messages that failed all retries">DLQ Count</div></div>
@@ -37,85 +37,83 @@
             <div class="section-box">
                 <div class="section-header-row">
                     <h2 style="border-bottom: none;">Configured Channels</h2>
-                    <button class="btn btn-primary"
-                            hx-get="/ui/channels/new"
-                            hx-target="#editor-container"
-                            hx-on:htmx:after-request="if(event.detail.successful) switchTab('editor')"
-                            style="padding: 4px 10px; font-size: 11px;">
-                        + New Channel
-                    </button>
                 </div>
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Channel ID / Name</th>
-                            <th>State</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="channel-table-body" hx-get="/ui/channels" hx-trigger="load, every 5s">
-                        <!-- Populated via HTMX -->
-                    </tbody>
-                </table>
+                <div style="overflow-x: auto;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Channel</th>
+                                <th>State</th>
+                                <th title="Total messages received">Received</th>
+                                <th title="Messages waiting to be processed">Queue</th>
+                                <th title="Messages currently being processed">In-flight</th>
+                                <th title="Messages that failed all retries">DLQ</th>
+                                <th title="Successfully delivered messages">Delivered</th>
+                                <th title="Delivered per minute (last 5 min)">Rate / min</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="channel-table-body" hx-get="/ui/channels" hx-trigger="load, dashboardRefresh from:body">
+                            <!-- Populated via HTMX -->
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
         <!-- Inspector Panel -->
-        <div id="panel-inspector" style="display: none;">
-            <div class="grid-2col">
-
-                <div class="section-box" style="margin-bottom: 0;">
-                    <div class="section-header-row">
-                        <h2 style="border-bottom: none;">Dead-Letter Queue (failed messages)</h2>
-                        <div style="display: flex; gap: 6px; padding: 6px 0;">
-                            <button class="btn btn-primary" hx-post="/ui/dlq/requeue" hx-target="#dlq-table-body" title="Move all failed messages back into the processing queue">Re-queue All</button>
-                            <button class="btn btn-danger" hx-post="/ui/dlq/clear" hx-target="#dlq-table-body" title="Permanently delete all dead-lettered messages">Clear DLQ</button>
-                        </div>
+        <div id="panel-inspector" role="tabpanel" aria-labelledby="tab-btn-inspector" style="display: none;">
+            <!-- Message Audit Trail Lookup (search) -->
+            <div class="section-box">
+                <h2>Message Audit Trail Lookup</h2>
+                <div class="section-body">
+                    <div style="display: flex; gap: 6px; margin-bottom: 12px;">
+                        <input type="text" id="audit-trace-id-input" name="trace_id" placeholder="Paste a trace_id to find a specific message across all channels"
+                               style="flex: 1; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-family: var(--code-font); font-size: 11px;"
+                               title="A trace_id uniquely identifies a message. You can find one in the DLQ table below or in a channel's message list.">
+                        <button class="btn btn-primary"
+                                hx-get="/ui/audit"
+                                hx-include="#audit-trace-id-input"
+                                hx-target="#inspector-box">
+                            Trace
+                        </button>
                     </div>
-                    <div class="section-body">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Trace ID</th>
-                                    <th>Last Seen</th>
-                                    <th>Error Message</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="dlq-table-body" hx-get="/ui/dlq" hx-trigger="load, every 3s">
-                                <!-- Dynamic DLQ rows via HTMX -->
-                            </tbody>
-                        </table>
+                    <div id="inspector-box">
+                        <div class="code-block">Paste a trace_id and click "Trace", or click "Inspect" on any DLQ row below...</div>
                     </div>
                 </div>
-
-                <div>
-                    <div class="section-box">
-                        <h2>Message Audit Trail Lookup</h2>
-                        <div class="section-body">
-                            <div style="display: flex; gap: 6px; margin-bottom: 12px;">
-                                <input type="text" id="audit-trace-id-input" name="trace_id" placeholder="Paste a trace_id to find a specific message across all channels"
-                                       style="flex: 1; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-family: var(--code-font); font-size: 11px;"
-                                       title="A trace_id uniquely identifies a message. You can find one in the DLQ table above or in a channel's message list.">
-                                <button class="btn btn-primary"
-                                        hx-get="/ui/audit"
-                                        hx-include="#audit-trace-id-input"
-                                        hx-target="#inspector-box">
-                                    Trace
-                                </button>
-                            </div>
-                            <div id="inspector-box">
-                                <div class="code-block">Click "Inspect" on any DLQ row, or paste a trace_id and click "Trace"...</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
             </div>
+
+            <!-- Dead-Letter Queue (failed messages) -->
+            <div class="section-box" style="margin-bottom: 0;">
+                <div class="section-header-row">
+                    <h2 style="border-bottom: none;">Dead-Letter Queue (failed messages)</h2>
+                    <div style="display: flex; gap: 6px; padding: 6px 0;">
+                        <button class="btn btn-primary" hx-post="/ui/dlq/requeue" hx-target="#dlq-table-body" title="Move all failed messages back into the processing queue">Re-queue All</button>
+                        <button class="btn btn-danger" hx-post="/ui/dlq/clear" hx-target="#dlq-table-body" title="Permanently delete all dead-lettered messages">Clear DLQ</button>
+                    </div>
+                </div>
+                <div class="section-body" style="overflow-x: auto;">
+                    <table class="data-table dlq-table">
+                        <thead>
+                            <tr>
+                                <th>Trace ID</th>
+                                <th>Last Seen</th>
+                                <th>Error Message</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dlq-table-body" hx-get="/ui/dlq" hx-trigger="load, dashboardRefresh from:body">
+                            <!-- Dynamic DLQ rows via HTMX -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
         </div>
 
         <!-- Definitions Panel -->
-        <div id="panel-defs" style="display: none;">
+        <div id="panel-defs" role="tabpanel" aria-labelledby="tab-btn-defs" style="display: none;">
             <div class="section-box" style="margin-bottom: 0;">
                 <div class="section-header-row">
                     <h2 style="border-bottom: none;">Reusable Definitions</h2>
@@ -129,17 +127,69 @@
         </div>
 
         <!-- Editor Panel -->
-        <div id="panel-editor" style="display: none;">
-            <div class="section-box" style="margin-bottom: 0;">
-                <h2 id="editor-title">Add / Edit Channel</h2>
-                <div class="section-body" id="editor-container">
-                    <!-- Form loaded dynamically via HTMX -->
+        <div id="panel-editor" role="tabpanel" aria-labelledby="tab-btn-editor" style="display: none;">
+
+            <!-- Channel list view -->
+            <div id="editor-list-view">
+                <div class="section-box" style="margin-bottom: 0;">
+                    <div class="section-header-row">
+                        <h2 style="border-bottom: none;">Channels</h2>
+                        <div style="display: flex; gap: 8px; align-items: center; padding: 4px 0;">
+                            <input type="text" id="editor-channel-search" placeholder="Search channels&hellip;"
+                                   oninput="filterEditorChannels(this.value)"
+                                   style="padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px;">
+                            <button class="btn btn-primary" type="button" onclick="newChannelFromList()">+ Add Channel</button>
+                        </div>
+                    </div>
+                    <div style="overflow-x: auto;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Channel ID / Name</th>
+                                    <th>State</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="editor-channel-table-body"
+                                   hx-get="/ui/channels/simple" hx-trigger="load, dashboardRefresh from:body"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
+
+            <!-- Channel form view -->
+            <div id="editor-form-view" style="display: none;">
+                <div class="section-box" style="margin-bottom: 0;">
+                    <div class="section-header-row">
+                        <h2 id="editor-title" style="border-bottom: none;">Add / Edit Channel</h2>
+                        <div style="display: flex; gap: 6px; padding: 4px 0;">
+                            <button class="btn" type="button" onclick="cancelToChannelList()">&#8592; Back to channels</button>
+                        </div>
+                    </div>
+                    <div class="section-body">
+                        <div id="editor-container"></div>
+                    </div>
+                </div>
+            </div>
+
         </div>
 
+        </div><!-- /.main-window -->
+    </div><!-- /.app-shell -->
+
+    <!-- Unsaved-changes guard for the channel editor -->
+    <div id="editor-unsaved-modal" class="modal-backdrop" style="display: none;"
+         role="dialog" aria-modal="true" aria-labelledby="editor-unsaved-title">
+        <div class="modal">
+            <h3 id="editor-unsaved-title">Unsaved changes</h3>
+            <p>You have unsaved changes to this channel. What would you like to do before leaving?</p>
+            <div class="modal-actions">
+                <button type="button" class="btn" onclick="editorModalStay()">Stay here</button>
+                <button type="button" class="btn btn-danger" onclick="editorModalDiscard()">Discard changes</button>
+                <button type="button" class="btn btn-primary" onclick="editorModalSave()">Save &amp; continue</button>
+            </div>
+        </div>
     </div>
-  </div>
 
     
 {% endblock %}
@@ -148,17 +198,170 @@
 <script>
         const TAB_IDS = ['dashboard', 'inspector', 'editor', 'defs'];
 
+        // Reload all dashboard sections on demand (replaces the old polling).
+        function refreshDashboard() {
+            document.body.dispatchEvent(new Event('dashboardRefresh', { bubbles: true }));
+        }
+
+        // Show the channel form view (used when a form is loaded / add clicked).
+        function showEditorFormView() {
+            var l = document.getElementById('editor-list-view');
+            var f = document.getElementById('editor-form-view');
+            if (l) l.style.display = 'none';
+            if (f) f.style.display = 'block';
+        }
+
+        // Show the searchable channel list.
+        function showEditorListView() {
+            var l = document.getElementById('editor-list-view');
+            var f = document.getElementById('editor-form-view');
+            if (l) l.style.display = 'block';
+            if (f) f.style.display = 'none';
+        }
+
+        // Open a specific channel's edit form.
+        function openChannelEditor(channelId) {
+            htmx.ajax('GET', '/ui/channels/' + encodeURIComponent(channelId) + '/edit', '#editor-container');
+            showEditorFormView();
+        }
+
+        // + Add Channel → blank new-channel form.
+        function newChannelFromList() {
+            htmx.ajax('GET', '/ui/channels/new', '#editor-container');
+            showEditorFormView();
+        }
+
+        // Filter the channel list as the user types.
+        function filterEditorChannels(q) {
+            q = (q || '').trim().toLowerCase();
+            var rows = document.querySelectorAll('#editor-channel-table-body tr');
+            rows.forEach(function (tr) {
+                var match = !q || tr.textContent.toLowerCase().indexOf(q) !== -1;
+                tr.style.display = match ? '' : 'none';
+            });
+        }
+
+        // Clicking a channel row (anywhere except its action buttons) opens its editor.
+        document.body.addEventListener('click', function (e) {
+            var tbody = e.target.closest && e.target.closest('#editor-channel-table-body');
+            if (!tbody) return;
+            if (e.target.closest('button')) return;   // let the row's buttons/htmx act
+            var row = e.target.closest('tr');
+            if (!row) return;
+            var editBtn = row.querySelector('button[hx-get$="/edit"]');
+            if (editBtn) { e.preventDefault(); editBtn.click(); }
+        });
+
+        // Cancel / Back: discard the form and return to the channel list.
+        function cancelToChannelList() {
+            editorDirty = false;        // discarded form -> nothing left to protect
+            pendingNavTab = null;
+            editorHideModal();
+            var c = document.getElementById('editor-container');
+            if (c) c.innerHTML = '';
+            showEditorListView();
+        }
+
+        // ---- Unsaved-changes guard ----
+        var editorDirty = false;      // true once the channel form has been edited
+        var pendingNavTab = null;     // tab the user tried to switch to
+
+        document.body.addEventListener('input', function (e) {
+            if (e.target && e.target.closest && e.target.closest('#channel-form')) editorDirty = true;
+        });
+        document.body.addEventListener('change', function (e) {
+            if (e.target && e.target.closest && e.target.closest('#channel-form')) editorDirty = true;
+        });
+
+        function editorShowModal() {
+            var m = document.getElementById('editor-unsaved-modal');
+            if (m) m.style.display = 'flex';
+        }
+        function editorHideModal() {
+            var m = document.getElementById('editor-unsaved-modal');
+            if (m) m.style.display = 'none';
+        }
+
+        // Called by navClick() when leaving the editor with a dirty form.
+        function editorRequestLeave(tabId) {
+            var editorBtn = document.getElementById('tab-btn-editor');
+            var onEditor = editorBtn && editorBtn.classList.contains('active');
+            if (!onEditor) { switchTab(tabId); return; }
+            pendingNavTab = tabId;
+            editorShowModal();
+        }
+
+        function editorModalStay() {
+            pendingNavTab = null;
+            editorHideModal();
+        }
+
+        function editorModalDiscard() {
+            var target = pendingNavTab;
+            pendingNavTab = null;
+            editorDirty = false;
+            editorHideModal();
+            cancelToChannelList();          // discard form + show the channel list
+            if (target) switchTab(target);  // then leave the editor
+        }
+
+        function editorModalSave() {
+            var form = document.querySelector('#editor-container form');
+            var target = pendingNavTab;
+            pendingNavTab = null;
+            editorHideModal();
+            if (!form) { if (target) switchTab(target); return; }
+            window.__pendingNavAfterSave = target || null;
+            form.requestSubmit();           // submitted through htmx; server validates
+        }
+
+        // Warn on browser refresh / close while there are unsaved edits.
+        window.addEventListener('beforeunload', function (e) {
+            if (editorDirty) { e.preventDefault(); e.returnValue = ''; return ''; }
+        });
+
+        // When content is swapped in: reveal the form view for forms, track dirty
+        // state, and — after a "Save & continue" — navigate once the save succeeds.
+        document.body.addEventListener('htmx:afterSwap', function (evt) {
+            if (!evt.detail.target) return;
+            if (evt.detail.target.id === 'editor-container') {
+                var form = evt.detail.target.querySelector('form');
+                if (form) {
+                    showEditorFormView();
+                    // keep it "dirty" only if the server returned validation errors
+                    editorDirty = !!evt.detail.target.querySelector('.cf-flash-error');
+                }
+                var pending = window.__pendingNavAfterSave;
+                if (pending) {
+                    window.__pendingNavAfterSave = null;
+                    if (evt.detail.target.querySelector('.cf-flash-success')) {
+                        evt.detail.target.innerHTML = '';  // clear the saved form
+                        switchTab(pending);
+                    }
+                    // else: validation errors are displayed; stay on the form
+                }
+            } else if (evt.detail.target.id === 'editor-channel-table-body') {
+                var s = document.getElementById('editor-channel-search');
+                if (s && s.value) filterEditorChannels(s.value);
+            }
+        });
+
         function switchTab(tabId) {
             TAB_IDS.forEach(function(id) {
-                document.getElementById('tab-btn-' + id).classList.toggle('active', id === tabId);
-                document.getElementById('panel-' + id).style.display = (id === tabId) ? 'block' : 'none';
+                var btn = document.getElementById('tab-btn-' + id);
+                var isActive = (id === tabId);
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                document.getElementById('panel-' + id).style.display = isActive ? 'block' : 'none';
             });
 
             if (tabId === 'editor') {
-                // Fetch default form if the container is empty
-                const container = document.getElementById('editor-container');
-                if (!container.innerHTML.trim()) {
-                    htmx.ajax('GET', '/ui/channels/new', '#editor-container');
+                // Show the existing form if one is mounted, otherwise the channel list.
+                var container = document.getElementById('editor-container');
+                if (container && container.querySelector('form')) {
+                    showEditorFormView();
+                } else {
+                    showEditorListView();
                 }
             }
             if (tabId === 'defs') {
@@ -169,6 +372,13 @@
                 }
             }
         }
+
+        // Open the panel requested via ?tab=<id> (e.g. arriving from a channel's
+        // messages page); default to the dashboard.
+        (function () {
+            var requested = new URLSearchParams(window.location.search).get('tab');
+            switchTab(TAB_IDS.indexOf(requested) !== -1 ? requested : 'dashboard');
+        })();
     </script>
 
 {% endblock %}

@@ -32,7 +32,9 @@ def sync_webhooks() -> None:
     configs = registry.load_all_configs()
     live_ids: set[str] = set()
     for cid, conf in configs.items():
-        if conf.get("enabled", True) and conf.get("inbound_transport") == "http_webhook":
+        if (conf.get("enabled", True)
+                and conf.get("status") != "paused"
+                and conf.get("inbound_transport") == "http_webhook"):
             icfg = conf.get("inbound_transport_config") or {}
             webhooks.register(
                 cid,

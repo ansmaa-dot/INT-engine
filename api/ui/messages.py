@@ -1,6 +1,6 @@
 """Channel messages blueprint — per-channel message browsing and inspection."""
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, current_app, render_template, request
 
 from api.deps import registry, queue
 from api.ui.helpers import _esc, ago, codec_label, pretty_payload, payload_preview, error_dict, error_preview
@@ -14,7 +14,7 @@ def channel_messages_page(channel_id):
     configs = registry.load_all_configs()
     info = configs.get(channel_id)
     if not info:
-        return app.response_class(
+        return current_app.response_class(
             status=404,
             response='<h1 style="padding:20px;">Channel not found</h1>'
                      '<p style="padding:0 20px;"><a href="/">Back to Dashboard</a></p>',
@@ -78,16 +78,30 @@ def channel_messages_page(channel_id):
 
 @bp.route("/channels/<channel_id>/messages/body")
 def get_channel_messages(channel_id):
+    q = (request.args.get("q") or "").strip()
+    try:
+        limit = int(request.args.get("limit") or 50)
+    except ValueError:
+        limit = 50
+    limit = max(1, min(limit, 200))
+
+    sql = ("SELECT trace_id, state, attempts, created_at, error, raw "
+           "FROM queue WHERE channel_id = ?")
+    params = [channel_id]
+    if q:
+        sql += " AND (trace_id LIKE ? OR state LIKE ? OR error LIKE ? OR raw LIKE ?)"
+        like = f"%{q}%"
+        params.extend([like, like, like, like])
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(limit)
+
     with queue._get_conn() as conn:
-        rows = conn.execute(
-            "SELECT trace_id, state, attempts, created_at, error, raw "
-            "FROM queue WHERE channel_id = ? ORDER BY created_at DESC LIMIT 50",
-            (channel_id,),
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
 
     if not rows:
-        return ('<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 12px;">'
-                'No messages yet for this channel.</td></tr>')
+        msg = "No messages match your search." if q else "No messages yet for this channel."
+        return (f'<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 12px;">'
+                f'{msg}</td></tr>')
 
     rows_html = ""
     for r in rows:
@@ -152,14 +166,15 @@ def get_channel_message_detail(channel_id, trace_id):
         err = error_dict(row["error"]) or {}
         safe_err = _esc(err.get("message", ""))
         safe_stage = _esc(err.get("stage", ""))
-        banner = f'<div class="error-banner"><b>Last error [{safe_stage}]:</b> {safe_err}</div>'
+        error_pane = f'<div class="error-banner"><b>Last error [{safe_stage}]:</b> {safe_err}</div>'
         if err.get("traceback"):
             safe_traceback = _esc(err["traceback"])
-            banner += (f'<details class="trace-details"><summary>Stack trace</summary>'
-                       f'<pre class="trace-block">{safe_traceback}</pre></details>')
-        out.append(banner)
+            error_pane += (f'<details class="trace-details"><summary>Stack trace</summary>'
+                           f'<pre class="trace-block">{safe_traceback}</pre></details>')
+        has_error = True
     else:
-        out.append('<div class="error-banner banner-ok"><b>No processing errors.</b></div>')
+        error_pane = '<div class="error-banner banner-ok"><b>No processing errors.</b></div>'
+        has_error = False
 
     source_pane = f'<div class="code-block-dark">{_esc(pretty_payload(row["raw"]))}</div>'
 
@@ -170,21 +185,19 @@ def get_channel_message_detail(channel_id, trace_id):
         dest_pane = ('<div class="code-block-dark dim-block">No outbound payload \u2014 '
                      'processing failed before reaching the destination.</div>')
 
-    out.append(f"""<div class="grid-2col pane-grid">
-        <div class="section-box pane">
-            <div class="section-header-row pane-header">
-                <span class="pane-title">Source</span>
-                <span class="pane-sub">raw inbound payload · <code class="pane-codec">{safe_in_label}</code></span>
-            </div>
-            <div style="padding: 12px;">{source_pane}</div>
-        </div>
-        <div class="section-box pane">
-            <div class="section-header-row pane-header">
-                <span class="pane-title">Destination</span>
-                <span class="pane-sub">transformed outbound payload · <code class="pane-codec">{safe_out_label}</code></span>
-            </div>
-            <div style="padding: 12px;">{dest_pane}</div>
-        </div>
-    </div>""")
+    out.append(f"""<div class="msg-tabs">
+        <button type="button" class="msg-tab{' active' if not has_error else ''}" onclick="showMsgPane(this, 'src')">
+            Source <code class="pane-codec">{safe_in_label}</code>
+        </button>
+        <button type="button" class="msg-tab" onclick="showMsgPane(this, 'dst')">
+            Destination <code class="pane-codec">{safe_out_label}</code>
+        </button>
+        <button type="button" class="msg-tab{' has-error' if has_error else ''}{' active' if has_error else ''}" onclick="showMsgPane(this, 'err')">
+            Errors
+        </button>
+    </div>
+    <div class="msg-pane{' active' if not has_error else ''}" data-pane="src">{source_pane}</div>
+    <div class="msg-pane" data-pane="dst">{dest_pane}</div>
+    <div class="msg-pane{' active' if has_error else ''}" data-pane="err">{error_pane}</div>""")
 
     return "".join(out)

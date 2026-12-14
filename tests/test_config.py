@@ -89,13 +89,11 @@ class RecordingDestination:
 
 def test_seed_defaults(tmp_path):
     r = _registry(tmp_path)
-    assert "default" in [p["retry_policy_id"] for p in r.list_retry_policies()]
-    assert "his_to_lis" in r.load_all_configs()
-    # shared identity mapping + demo channel with an empty pipeline
-    shared = r.list_shared_steps("mapping")
-    assert {"kind": "mapping", "id": "identity", "version": 1,
-            "description": "identity mapping (no changes)"} in shared
-    assert r.load_all_configs()["his_to_lis"]["pipeline"] == []
+    # Only the built-in retry policy is seeded.
+    assert [p["retry_policy_id"] for p in r.list_retry_policies()] == ["default"]
+    # No demo channel or identity mapping is seeded any more.
+    assert r.load_all_configs() == {}
+    assert r.list_shared_steps("mapping") == []
 
 
 def test_schema_hard_reset_on_version_mismatch(tmp_path):
@@ -112,8 +110,9 @@ def test_schema_hard_reset_on_version_mismatch(tmp_path):
         assert "shared_steps" in tables
         assert "pipeline_steps" in tables
         assert c.execute("PRAGMA user_version").fetchone()[0] == 1
-    # reseeded from scratch
-    assert "his_to_lis" in r.load_all_configs()
+    # reseeded from scratch: only the default retry policy, no demo channel
+    assert r.load_all_configs() == {}
+    assert [p["retry_policy_id"] for p in r.list_retry_policies()] == ["default"]
 
 
 # ---------------------------------------------------------------------------

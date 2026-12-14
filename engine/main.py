@@ -128,10 +128,15 @@ def main():
             heartbeat_queue.update_heartbeat()
             configs = registry.load_all_configs()
             for cid, conf in configs.items():
-                if conf.get("enabled", True):
+                enabled = conf.get("enabled", True)
+                paused = conf.get("status") == "paused"
+                if enabled:
                     concurrency = max(1, int(conf.get("concurrency") or 1))
                     start_channel_workers(cid, concurrency)
-                    if cid not in ACTIVE_INGESTION:
+                    if paused:
+                        # Paused channels must stop accepting new inbound messages.
+                        stop_ingestion_node(cid)
+                    elif cid not in ACTIVE_INGESTION:
                         start_ingestion_node(cid, conf, ingestion_queue)
                 else:
                     stop_ingestion_node(cid)

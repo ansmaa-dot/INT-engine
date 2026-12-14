@@ -1,0 +1,50 @@
+{# Shared left icon-nav rail.
+   Each item is a normal link to /?tab=<id> so it works from any page. On the
+   dashboard, navClick() intercepts the click and calls switchTab() for an
+   in-place panel switch; elsewhere the browser follows the link. The including
+   template sets `active` (dashboard | inspector | editor | defs) to highlight
+   the current section; leave it unset for pages that are not a dashboard tab. #}
+<nav class="side-nav" role="tablist" aria-label="Integration Engine sections">
+  {%- set _active = active | default('') -%}
+  <a class="nav-item{% if _active == 'dashboard' %} active{% endif %}" id="tab-btn-dashboard"
+     role="tab" href="/?tab=dashboard" aria-selected="{{ 'true' if _active == 'dashboard' else 'false' }}"
+     aria-controls="panel-dashboard" onclick="return navClick(event, 'dashboard')"
+     title="Overview: channel status and metrics">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+      <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+      <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+    </svg>
+    <span class="nav-label">Dashboard</span>
+  </a>
+  <a class="nav-item{% if _active == 'inspector' %} active{% endif %}" id="tab-btn-inspector"
+     role="tab" href="/?tab=inspector" aria-selected="{{ 'true' if _active == 'inspector' else 'false' }}"
+     aria-controls="panel-inspector" onclick="return navClick(event, 'inspector')"
+     title="View dead-letter queue and trace messages by ID">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    </svg>
+    <span class="nav-label">Engine Inspector</span>
+  </a>
+  <a class="nav-item{% if _active == 'editor' %} active{% endif %}" id="tab-btn-editor"
+     role="tab" href="/?tab=editor" aria-selected="{{ 'true' if _active == 'editor' else 'false' }}"
+     aria-controls="panel-editor" onclick="return navClick(event, 'editor')"
+     title="Browse, add, edit, deploy, or delete channels">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+      <line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line>
+    </svg>
+    <span class="nav-label">Channels</span>
+  </a>
+  <a class="nav-item{% if _active == 'defs' %} active{% endif %}" id="tab-btn-defs"
+     role="tab" href="/?tab=defs" aria-selected="{{ 'true' if _active == 'defs' else 'false' }}"
+     aria-controls="panel-defs" onclick="return navClick(event, 'defs')"
+     title="Manage reusable mappings, enrichments, and retry policies">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+      <polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline>
+    </svg>
+    <span class="nav-label">Definitions</span>
+  </a>
+</nav>

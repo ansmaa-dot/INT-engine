@@ -36,7 +36,7 @@
 {% endmacro %}
 
 <form hx-post="/ui/channels/save" hx-target="#editor-container" hx-swap="innerHTML"
-      class="channel-form" id="channel-form" novalidate>
+      class="channel-form" id="channel-form" data-channel-id="{{ config.channel_id or '' }}" novalidate>
 
 {% if flash_errors %}
 <div class="cf-flash cf-flash-error" id="cf-flash">
@@ -271,12 +271,14 @@
   <input type="hidden" name="is_edit" value="{{ 'true' if config.channel_id else 'false' }}">
   <input type="hidden" name="wizard_step" id="wizard_step" value="{{ initial_step or 0 }}">
 
+  <div id="cf-step-error" class="cf-flash cf-flash-error" style="display:none;margin:0 0 12px;"></div>
+
   <div class="cf-actions">
     <button type="button" class="btn" id="cf-prev" onclick="step(-1)" style="display:none;">&#8592; Back</button>
     <div style="flex:1;"></div>
     <button type="button" class="btn btn-primary" id="cf-next" onclick="step(1)">Next &#8594;</button>
     <button type="submit" class="btn btn-primary" id="cf-save" style="display:none;">Save Channel</button>
-    <button type="button" class="btn" onclick="switchTab('dashboard')">Cancel</button>
+    <button type="button" class="btn" onclick="cancelToChannelList()" title="Discard changes and return to the channel list">Cancel</button>
   </div>
 
 </form>
@@ -306,8 +308,79 @@ function renderStepper(){
   save.style.display=current===total-1?'':'none';
   wizardStepInput.value=current;
 }
+function fieldLabel(el){
+  var lab = el.closest ? el.closest('label') : null;
+  var txt = lab ? lab.textContent : (el.getAttribute('name') || 'This field');
+  txt = txt.replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (txt.length > 60) txt = txt.slice(0, 57) + '\u2026';
+  return txt || (el.getAttribute('name') || 'This field');
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function validateCurrentStep(){
+  var stepEl = steps[current];
+  var fields = stepEl.querySelectorAll('input, select, textarea');
+  var problems = [], seen = {}, firstBad = null;
+
+  stepEl.querySelectorAll('.cf-invalid').forEach(function(el){ el.classList.remove('cf-invalid'); });
+
+  fields.forEach(function(el){
+    if (el.disabled || el.type === 'hidden') return;
+    if (!el.offsetParent) return;                 // skip fields in hidden groups
+    var name = el.getAttribute('name') || '';
+    var val = (el.value || '').trim();
+    var label = fieldLabel(el);
+    var msg = null;
+
+    if (el.required && el.type !== 'checkbox' && !val) msg = label + ' is required.';
+    if (!msg && name === 'channel_id' && !el.readOnly && val && !/^[A-Za-z0-9_-]+$/.test(val))
+      msg = 'Channel ID may only contain letters, numbers, underscores, and hyphens.';
+    if (!msg && el.type === 'number' && val !== '') {
+      var num = Number(val);
+      if (!isFinite(num)) msg = label + ' must be a number.';
+      else if (el.min !== '' && num < Number(el.min)) msg = label + ' must be at least ' + el.min + '.';
+      else if (el.max !== '' && num > Number(el.max)) msg = label + ' must be at most ' + el.max + '.';
+    }
+    if (!msg && /__port$/i.test(name) && val !== '') {
+      var p = Number(val);
+      if (!isFinite(p) || p < 1 || p > 65535) msg = 'Port must be between 1 and 65535.';
+    }
+    if (!msg && /(endpoint_url|_url)$/i.test(name) && val !== '' && !/^https?:\/\//i.test(val))
+      msg = label + ' must start with http:// or https://.';
+    if (!msg && typeof el.checkValidity === 'function' && !el.checkValidity())
+      msg = el.validationMessage || (label + ' is invalid.');
+
+    if (msg) {
+      if (!seen[name + '|' + msg]) { problems.push(msg); seen[name + '|' + msg] = 1; }
+      el.classList.add('cf-invalid');
+      if (!firstBad) firstBad = el;
+    }
+  });
+
+  var box = document.getElementById('cf-step-error');
+  if (problems.length) {
+    if (box) {
+      box.style.display = '';
+      box.innerHTML = '<div class="cf-flash-inner"><span class="cf-flash-icon">\u26a0</span>'
+        + '<div class="cf-flash-msg"><strong>Please fix the following before continuing:</strong>'
+        + '<ul style="margin:4px 0 0;padding-left:18px;">'
+        + problems.map(function(p){ return '<li>' + escapeHtml(p) + '</li>'; }).join('')
+        + '</ul></div></div>';
+    }
+    if (firstBad) {
+      try { firstBad.focus({ preventScroll: true }); } catch (e) { try { firstBad.focus(); } catch (e2) {} }
+      if (firstBad.scrollIntoView) firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    return false;
+  }
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  return true;
+}
 window.step=function(d){
-  if(d>0){ var bad=steps[current].querySelector(':invalid'); if(bad){ bad.reportValidity(); return; } }
+  if(d>0 && !validateCurrentStep()) return;
   var nextIdx=current+d;
   if(nextIdx<0||nextIdx>=total)return;
   current=nextIdx;
@@ -316,10 +389,12 @@ window.step=function(d){
 stepperItems.forEach(function(it,idx){
   it.addEventListener('click', function(){
     if(idx===current) return;
-    if(idx>current){ var bad=steps[current].querySelector(':invalid'); if(bad){ bad.reportValidity(); return; } }
+    if(idx>current && !validateCurrentStep()) return;
     current=idx; renderStepper();
   });
 });
+f.addEventListener('input', function(e){ if(e.target.classList) e.target.classList.remove('cf-invalid'); });
+f.addEventListener('change', function(e){ if(e.target.classList) e.target.classList.remove('cf-invalid'); });
 f.addEventListener('invalid', function(e){
   var stepEl = e.target.closest('.cf-step');
   if(!stepEl) return;
