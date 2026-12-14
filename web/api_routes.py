@@ -4,8 +4,8 @@ import json
 
 from flask import Blueprint, jsonify, request
 
-from api.deps import registry, queue
-from api.ui.helpers import _esc
+from web.deps import registry, queue
+from web.ui.helpers import _esc
 from core.message import Envelope
 
 bp = Blueprint("api_routes", __name__)
@@ -47,7 +47,7 @@ def ingest_message(channel_id):
 @bp.route("/ui/test/simulate", methods=["POST"])
 def simulate_test_messages():
     # reuse get_ui_metrics from the channels blueprint
-    from api.ui.channels import get_ui_metrics
+    from web.ui.channels import get_ui_metrics
 
     # There is no built-in demo channel any more, so simulate against the
     # first configured channel; if none exist there is nothing to target.

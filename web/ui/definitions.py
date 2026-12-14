@@ -4,8 +4,8 @@ import json
 
 from flask import Blueprint, render_template, request
 
-from api.deps import registry
-from api.ui.helpers import _esc
+from web.deps import registry
+from web.ui.helpers import _esc
 from engine.config_loader import ConfigValidationError
 
 bp = Blueprint("ui_defs", __name__)

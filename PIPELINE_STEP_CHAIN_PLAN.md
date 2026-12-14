@@ -77,7 +77,7 @@ with the "no dynamic scripting" rule already enforced by
 - **`channel_buildup_mockup.html`** — demonstrates the step-chain builder UI
   (collapsible `step-card`s, `+ Add Step` menu with 4 types, mapping table,
   filter/assert condition rows, "Available Fields" chips with human labels). Its
-  inline CSS should be ported to `api/static/engine.css`.
+  inline CSS should be ported to `web/static/engine.css`.
 - **No JSONLogic/expression library installed** — `requirements.txt` is
   flask/requests/sqlalchemy/paramiko/pydantic/pytest only.
 
@@ -206,7 +206,7 @@ to review queue," while the stored value is `dead_letter` — these are **the sa
 terminal action**, just worded differently per step type because the framing
 reads more naturally in context (a filter "sends it for review"; an assert
 "failed validation, dead-letter it"). Both land in the existing DLQ
-table/UI (`api/ui/dlq.py`) — there is **no separate "review queue" mechanism**.
+table/UI (`web/ui/dlq.py`) — there is **no separate "review queue" mechanism**.
 P5 (`channel_form.html`) must map the friendlier filter-step label to the same
 `dead_letter` enum value the assert step uses; the `<select>` options differ in
 display text only, never introduce a third stored state to match the copy.
@@ -457,7 +457,7 @@ validation errors; `tests/test_expression.py`, `tests/test_field_catalog.py` gre
   instead of `mapper=`/`enricher=`.
 - `seed_defaults`: seed `shared_steps` (e.g. `kind=mapping, id=identity`) and a
   demo channel whose `pipeline` is a list (or empty).
-- Impact on `api/ui/definitions.py`: switch from `list_mappings()`/`list_enrichments()`
+- Impact on `web/ui/definitions.py`: switch from `list_mappings()`/`list_enrichments()`
   /`save_mapping()`/`save_enrichment()` to the generic `list_shared_steps(…)`/
   `save_shared_step(…)`.
 
@@ -471,7 +471,7 @@ row is impossible (only new versions can be inserted).
 > generic `save_shared_step`/`list_shared_steps` CRUD, fail-fast
 > `validate_channel_definition`, resolved-pipeline `_row_to_config`,
 > `build_runner(steps=…)`, `seed_defaults`); `tests/test_config.py` rewritten
-> from scratch (~37 tests). The `api/ui/definitions.py` impact item is also
+> from scratch (~37 tests). The `web/ui/definitions.py` impact item is also
 > done: legacy mapping/enrichment routes replaced by one generic
 > `/ui/defs/steps/save` + shared-steps table.
 
@@ -516,7 +516,7 @@ never increment the DLQ count used by `channel_health`.
 
 ---
 
-### P4 — UI backend (`api/ui/channels.py` + optionally `api/ui/fields.py`)
+### P4 — UI backend (`web/ui/channels.py` + optionally `web/ui/fields.py`)
 
 > **Partially done (P2 cleanup):** the legacy paths are already gone —
 > `channels.py` no longer builds mapping/enrichment selects and instead passes
@@ -527,7 +527,7 @@ never increment the DLQ count used by `channel_health`.
 > CRUD. This is an interim JSON-editor stopgap, verified end-to-end (shared
 > step save → channel save with pinned `shared_ref` → resolved pipeline →
 > invalid step type rejected). The structured builder below (field catalog,
-> `api/ui/fields.py`, preview endpoints) is still open.
+> `web/ui/fields.py`, preview endpoints) is still open.
 
 - `_render_channel_form`: stop building `mappings`/`enrichments` select lists;
   pass instead:
@@ -538,7 +538,7 @@ never increment the DLQ count used by `channel_health`.
 - `save_channel`: parse the ordered pipeline (JSON `<input name="pipeline">`
   assembled by JS) and pass through to `save_channel_definition`; drop
   `mapping_id`/`enrichment_id` handling.
-- New HTMX endpoints (recommend a new `api/ui/fields.py` blueprint to keep
+- New HTMX endpoints (recommend a new `web/ui/fields.py` blueprint to keep
   `channels.py` focused):
   - `GET /ui/fields/<codec>` → `{fields:[{path,label,kind,group}]}` (honoring
     codec-key casing).
@@ -546,13 +546,13 @@ never increment the DLQ count used by `channel_health`.
     (`DecodeError` returns typed errors, never a traceback); return a field tree.
   - `POST /ui/enrichments/columns` → `adapter.column_names(table)`, guarded by
     `is_valid_identifier`.
-- Register the new blueprint in `api/app.py`; add `fhir.r4` to `helpers.codec_label`.
+- Register the new blueprint in `web/app.py`; add `fhir.r4` to `helpers.codec_label`.
 
 **Acceptance:** single-screen authoring; friendly labels everywhere; canonical
 paths never hand-typed; preserve the SSTI-safe single-`render_template()` rule in
 `_render_channel_form`.
 
-### P5 — UI frontend (`api/ui/templates/channel_form.html` + `api/static/engine.css`)
+### P5 — UI frontend (`web/ui/templates/channel_form.html` + `web/static/engine.css`)
 
 - **Source tab:** add the "Available Fields" picker panel (field chips with
   `data-path` + human label + optional codec hint). Chips insert the canonical
@@ -607,7 +607,7 @@ P4 (UI backend) ⏳ ─► P5 (UI frontend) ─► P6 (tests/reset)  ◄──�
 
 P0–P3 complete — 244 tests passing, zero regressions. P4 is next: the field
 catalog / preview endpoints and the structured step-chain builder
-(`api/ui/fields.py`, form rework). The legacy-route removal and interim pipeline
+(`web/ui/fields.py`, form rework). The legacy-route removal and interim pipeline
 JSON editor in `channels.py`/`definitions.py` are already done (see P4 note).
 
 ---
@@ -641,12 +641,12 @@ JSON editor in `channels.py`/`definitions.py` are already done (see P4 note).
 - `engine/config_loader.py` ✅ — schema, generic CRUD, validation, builders
 - `engine/runner.py` ✅ — step-chain executor + `run_dry`
 - `engine/steps.py` ✅ *(new)* — `Step` dataclass + `build_step` factory
-- `api/ui/channels.py` ⏳ — legacy routes removed + pipeline JSON field done; field-catalog context pending
-- `api/ui/fields.py` — `/ui/fields/*`, `/ui/preview`, columns
-- `api/ui/definitions.py` ✅ — generic `shared_steps` CRUD
-- `api/ui/helpers.py` — `fhir.r4` codec label
-- `api/ui/templates/channel_form.html` ⏳ — pipeline JSON editor + shared-steps list done; step-chain builder + field picker pending
-- `api/static/engine.css` — port mockup styles
-- `api/app.py` — register new blueprint
+- `web/ui/channels.py` ⏳ — legacy routes removed + pipeline JSON field done; field-catalog context pending
+- `web/ui/fields.py` — `/ui/fields/*`, `/ui/preview`, columns
+- `web/ui/definitions.py` ✅ — generic `shared_steps` CRUD
+- `web/ui/helpers.py` — `fhir.r4` codec label
+- `web/ui/templates/channel_form.html` ⏳ — pipeline JSON editor + shared-steps list done; step-chain builder + field picker pending
+- `web/static/engine.css` — port mockup styles
+- `web/app.py` — register new blueprint
 - `tests/*` — `test_errors.py` ✅, `test_queue.py` ✅, `test_expression.py` ✅, `test_field_catalog.py` ✅, `test_config.py` ✅ (rewritten), `test_runner.py` ✅ (rewritten), `test_enrichment.py` ✅ (rewritten)
 - `ARCHITECTURE.md`, `FIELD_MAPPING.md`, `docs/ui_field_picker.md` — docs

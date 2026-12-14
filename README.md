@@ -28,7 +28,7 @@ cp config/auth_profiles.json.example config/auth_profiles.json  # already done; 
 Two processes:
 
 ```bash
-python api/app.py       # dashboard + admin API + webhook receiver, port 5000
+python web/app.py       # dashboard + admin API + webhook receiver, port 5000
 python -m engine.main   # background worker daemon: drains queues, runs pollers/MLLP server/file watcher
 ```
 
@@ -50,7 +50,7 @@ The main control-plane dashboard — a left nav rail (Overview / Engine Inspecto
 - **Transform** — `nodes/transform/field_mapper.py` + whitelisted functions only (Uppercase, Lowercase, Trim Whitespace, Format, Default — no eval, no dynamic scripting).
 - **Destination** — `nodes/destination/`: `http_client` (auth-aware, retries once on 401 with a fresh token), `mllp_client`, `sftp_client` (file upload; password or private-key auth).
 - **Auth** — `core/auth_manager.py`: api_key, basic, bearer_static, oauth2_client_credentials with cached/locked token refresh. Shared by ingestion and destinations (webhook signature secret is separate).
-- **Control plane** (`api/app.py` → blueprints in `api/ui/`) — Flask + HTMX dashboard behind a shared left nav rail (`templates/_side_nav.html`, deep-linkable via `/?tab=<id>`): Overview (per-channel Received/Queue/In-flight/DLQ/Delivered/Rate plus Pause/Resume), a **Channels** management tab (`/ui/channels/simple`: search, Deploy/Disable, delete, edit), Engine Inspector (DLQ requeue/discard, audit-trail lookup by trace_id), per-channel message browser with search + page size and a tabbed Source / Destination / Errors inspector, a 4-step channel editor (Basic → Source → Pipeline → Destination) with client-side per-step validation, an Available Fields catalog (codec-aware hints) and an unsaved-changes guard, and a **Definitions** manager (shared steps, retry policies). CSRF-protected forms.
+- **Control plane** (`web/app.py` → blueprints in `web/ui/`) — Flask + HTMX dashboard behind a shared left nav rail (`templates/_side_nav.html`, deep-linkable via `/?tab=<id>`): Overview (per-channel Received/Queue/In-flight/DLQ/Delivered/Rate plus Pause/Resume), a **Channels** management tab (`/ui/channels/simple`: search, Deploy/Disable, delete, edit), Engine Inspector (DLQ requeue/discard, audit-trail lookup by trace_id), per-channel message browser with search + page size and a tabbed Source / Destination / Errors inspector, a 4-step channel editor (Basic → Source → Pipeline → Destination) with client-side per-step validation, an Available Fields catalog (codec-aware hints) and an unsaved-changes guard, and a **Definitions** manager (shared steps, retry policies). CSRF-protected forms.
 
 ## Reliability features
 

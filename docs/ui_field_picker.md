@@ -10,12 +10,12 @@
 
 ## 1. Background & problem
 
-Today the channel form (`api/ui/templates/channel_form.html`) *selects* a
+Today the channel form (`web/ui/templates/channel_form.html`) *selects* a
 Mapping and an Enrichment by `mapping_id` + version. The actual definitions are
 authored elsewhere:
 
 - Mappings: a raw JSON `<textarea>` in the Definitions panel
-  (`api/ui/definitions.py`) expecting `[{"source":"patient.name","target":…}]`.
+  (`web/ui/definitions.py`) expecting `[{"source":"patient.name","target":…}]`.
 - Enrichments: a raw form of DB fields (`source_key_field`, `lookup_db_path`,
   `target_table`, `target_key_col`, `fields[]`, `lookup_name`).
 
@@ -211,7 +211,7 @@ strings. SQLite → `PRAGMA table_info(...)`; PostgreSQL/MySQL →
 | *(no new)* | POST | `save_mapping` / `save_enrichment` already exist; add inline wrapper |
 
 All are read-only helpers except the existing save paths; they live alongside
-the current Blueprints (`api/ui/channels.py`, `api/ui/definitions.py`).
+the current Blueprints (`web/ui/channels.py`, `web/ui/definitions.py`).
 
 ## 7. Data model & invariants (preserved)
 
@@ -230,7 +230,7 @@ the current Blueprints (`api/ui/channels.py`, `api/ui/definitions.py`).
 - The channel form must keep the existing single-`render_template()` rule
   (see the warning in `_render_channel_form`). The tree/builder render through
   the same Jinja path — never `render_template_string` over user text.
-- HTML-escape all sample/originating values (`_esc` from `api/ui/helpers.py`).
+- HTML-escape all sample/originating values (`_esc` from `web/ui/helpers.py`).
 - Column names and tables remain validated by `is_valid_identifier` before any
   query interpolation; the new column-listing endpoint must apply the same guard.
 - Sample parsing/preview must run through the same codec/`DecodeError` paths as

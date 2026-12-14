@@ -2,9 +2,9 @@
 
 from flask import Blueprint, current_app, render_template, request
 
-from api.deps import registry, queue
-from api.ui.helpers import _esc, ago, codec_label, pretty_payload, payload_preview, error_dict, error_preview
-from api.ui.helpers import _MESSAGE_STATE_PILL
+from web.deps import registry, queue
+from web.ui.helpers import _esc, ago, codec_label, pretty_payload, payload_preview, error_dict, error_preview
+from web.ui.helpers import _MESSAGE_STATE_PILL
 
 bp = Blueprint("ui_messages", __name__)
 
@@ -19,8 +19,8 @@ def channel_messages_page(channel_id):
             response='<h1 style="padding:20px;">Channel not found</h1>'
                      '<p style="padding:0 20px;"><a href="/">Back to Dashboard</a></p>',
         )
-    from api.ui.helpers import codec_label
-    from api.ui.channels import _TRANSPORT_LABELS, _DEST_LABELS
+    from web.ui.helpers import codec_label
+    from web.ui.channels import _TRANSPORT_LABELS, _DEST_LABELS
 
     inbound_transport = info.get("inbound_transport", "unknown")
     inbound_codec = info.get("inbound_codec", "unknown")

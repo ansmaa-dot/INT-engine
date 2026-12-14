@@ -4,8 +4,8 @@ import json
 
 from flask import Blueprint, render_template, render_template_string, request
 
-from api.deps import registry, queue, sync_webhooks, CHANNEL_ID_RE
-from api.ui.helpers import _esc, ago, channel_health
+from web.deps import registry, queue, sync_webhooks, CHANNEL_ID_RE
+from web.ui.helpers import _esc, ago, channel_health
 from engine.config_loader import ConfigValidationError, DESTINATIONS, TRANSPORTS
 
 # Only needed if you've adopted Flask-WTF CSRF protection. Remove this
@@ -366,9 +366,9 @@ def _render_channel_form(config=None, flash_errors=None, flash_success=None, ini
     this function to a single render_template() call.
     """
     from nodes.codec import keys as codec_keys
-    from api.ui.helpers import codec_label
+    from web.ui.helpers import codec_label
     from core.field_catalog import catalog_for_codec
-    from api.ui.fields import STEP_TYPE_META
+    from web.ui.fields import STEP_TYPE_META
     from nodes.transform.functions import REGISTRY as TRANSFORM_FN_REGISTRY
 
     if config is None:

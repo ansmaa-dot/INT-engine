@@ -22,7 +22,7 @@ registry = ChannelConfigRegistry("queue.db")
 def start_ingestion_node(channel_id, config, queue):
     """Starts a background ingestion source for channels configured with an
     active inbound transport that isn't 'http_webhook' (webhooks are handled by
-    api/app.py since they need to live on the Flask process)."""
+    web/app.py since they need to live on the Flask process)."""
     if channel_id in ACTIVE_INGESTION:
         return
     itype = config.get("inbound_transport")

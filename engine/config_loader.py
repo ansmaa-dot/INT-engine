@@ -966,7 +966,7 @@ class ChannelConfigRegistry:
         """Builds an active ingestion node for background transports
         ('mllp', 'http_poller', 'file_watcher', 'db_poller'). 'http_webhook'
         channels aren't built here — webhooks live on the shared Flask app's
-        WebhookRegistry (see api/app.py)."""
+        WebhookRegistry (see web/app.py)."""
         config = self.configs.get(channel_id)
         if not config:
             return None

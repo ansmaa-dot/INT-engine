@@ -11,13 +11,12 @@ import os
 import pytest
 from flask import Flask
 
-import api.ui.channels as ch
+import web.ui.channels as ch
 from engine.config_loader import ChannelConfigRegistry
 
 
 _TEMPLATES = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..", "api", "ui", "templates",
+    os.path.dirname(os.path.abspath(ch.__file__)), "templates",
 )
 
 

@@ -4,8 +4,8 @@ import json
 
 from flask import Blueprint, jsonify, request
 
-from api.deps import registry, queue
-from api.ui.helpers import _esc, ago, pretty_payload, error_preview, error_dict
+from web.deps import registry, queue
+from web.ui.helpers import _esc, ago, pretty_payload, error_preview, error_dict
 
 bp = Blueprint("ui_dlq", __name__)
 

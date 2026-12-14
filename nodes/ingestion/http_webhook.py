@@ -8,7 +8,7 @@ from core.transport import TransportMessage, to_envelope
 
 class WebhookRegistry:
     """One Flask blueprint, one route per channel: POST /webhooks/<channel_id>.
-    Registered onto the same Flask app as the admin API/dashboard (api/app.py)
+    Registered onto the same Flask app as the admin API/dashboard (web/app.py)
     so there's a single process and port to run, not one server per channel.
 
     Signature verification is optional per channel but strongly recommended —

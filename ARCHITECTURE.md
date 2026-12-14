@@ -27,7 +27,7 @@ through a single, transport-independent **canonical model**.
 | Auth | `core/auth_manager.py` | api_key / basic / bearer / OAuth2 client-credentials |
 | Config registry | `engine/config_loader.py` | declarative channels + versioned reusable definitions |
 | Worker daemon | `engine/main.py` | per-channel workers, ingestion lifecycle, stuck-claim reclaim |
-| Control plane / UI | `api/app.py` → blueprints in `api/ui/` | nav-rail dashboard (overview, channels, definitions), message browser + inspector, DLQ, audit trail, 4-step channel editor |
+| Control plane / UI | `web/app.py` → blueprints in `web/ui/` | nav-rail dashboard (overview, channels, definitions), message browser + inspector, DLQ, audit trail, 4-step channel editor |
 
 ## 2. Running it
 
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 cp config/auth_profiles.json.example config/auth_profiles.json   # add real secrets
 
 # two processes
-python api/app.py          # Web UI + admin API + webhook receiver, :5000
+python web/app.py          # Web UI + admin API + webhook receiver, :5000
 python -m engine.main      # worker daemon: drains queues, runs pollers/MLLP/file watcher
 ```
 
@@ -46,7 +46,7 @@ pydantic, pytest**.
 ## 3. Repository layout
 
 ```
-api/
+web/
   app.py                         # Flask app factory, blueprint registration, root/health
   deps.py                        # Shared singletons (queue, registry, auth, webhooks)
   api_routes.py                  # Blueprint: /api/ingest, /api/config/validate, /ui/test/simulate
@@ -488,23 +488,23 @@ version, so a change never silently alters consumers.
 
 ## 16. Control plane — application structure
 
-The Flask control plane was refactored from a single `api/app.py` (~1100 lines)
+The Flask control plane was refactored from a single `web/app.py` (~1100 lines)
 into **domain blueprints** with a shared-singleton pattern:
 
 ```
-api/app.py            (108 lines) — create_app() factory, blueprint registration, /, /health
-api/deps.py           (50 lines)  — module-level singletons (queue, registry, webhooks, sync_webhooks)
-api/ui/helpers.py     (165 lines) — _esc, ago, codec_label, pretty_payload, error_*, channel_health
-api/ui/channels.py    (648 lines) — Blueprint: /ui/metrics, /ui/channels/* (incl. /simple), 4-step form, save/toggle
-api/ui/definitions.py (125 lines) — Blueprint: /ui/defs/* (shared steps, retry policies)
-api/ui/messages.py    (203 lines) — Blueprint: /channels/<id>/messages/* (search, limit, tabbed inspector)
-api/ui/dlq.py         (161 lines) — Blueprint: /ui/dlq/*, /ui/audit, /api/audit/*
-api/api_routes.py     (72 lines)  — Blueprint: /api/ingest, /api/config/validate, /ui/test/simulate
+web/app.py            (108 lines) — create_app() factory, blueprint registration, /, /health
+web/deps.py           (50 lines)  — module-level singletons (queue, registry, webhooks, sync_webhooks)
+web/ui/helpers.py     (165 lines) — _esc, ago, codec_label, pretty_payload, error_*, channel_health
+web/ui/channels.py    (648 lines) — Blueprint: /ui/metrics, /ui/channels/* (incl. /simple), 4-step form, save/toggle
+web/ui/definitions.py (125 lines) — Blueprint: /ui/defs/* (shared steps, retry policies)
+web/ui/messages.py    (203 lines) — Blueprint: /channels/<id>/messages/* (search, limit, tabbed inspector)
+web/ui/dlq.py         (161 lines) — Blueprint: /ui/dlq/*, /ui/audit, /api/audit/*
+web/api_routes.py     (72 lines)  — Blueprint: /api/ingest, /api/config/validate, /ui/test/simulate
 ```
 
-**Shared singleton pattern:** `api/deps.py` holds module-level `queue`, `registry`,
+**Shared singleton pattern:** `web/deps.py` holds module-level `queue`, `registry`,
 `auth_manager`, and `webhooks` references. `create_app()` initialises them before
-any blueprint is imported, so every blueprint can do `from api.deps import queue`
+any blueprint is imported, so every blueprint can do `from web.deps import queue`
 and always see the live instance (Python module singletons are mutated in-place).
 
 ## 17. 4-step channel editor (`channel_form.html`)
@@ -608,7 +608,7 @@ Run: `python -m pytest -q`.
   `hl7v2.5.1.ADT_A01`, `fhir.r4`; golden fixtures + cross-format e2e tests.
 - **UI update** — readable codec labels, HL7-aware payload rendering, and codec
   badges in the Source|Destination inspector.
-- **UI refactor (Pass 6)** — `api/app.py` split into domain blueprints
+- **UI refactor (Pass 6)** — `web/app.py` split into domain blueprints
   (§16), 4-step channel editor with context-aware per-transport/destination
   fields replacing generic JSON textareas (§17), missing CSS classes added to
   dashboard for inspector fragments (§18), Definitions tab added to dashboard.

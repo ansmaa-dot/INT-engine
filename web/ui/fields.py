@@ -9,7 +9,7 @@ import json
 
 from flask import Blueprint, jsonify, request
 
-from api.ui.helpers import _esc
+from web.ui.helpers import _esc
 from core.field_catalog import (
     FieldDescriptor,
     catalog_for_codec,
