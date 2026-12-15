@@ -28,7 +28,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 
-from core.auth_manager import AuthManager
+from core.auth_manager import ENV_VAR as AUTH_ENV_VAR, AuthManager
 from core.expression import validate_expression
 from core.field_catalog import (
     all_catalog_paths,
@@ -167,7 +167,7 @@ def get_auth_manager() -> AuthManager:
     config/auth_profiles.json."""
     global _auth_manager
     if _auth_manager is None:
-        _auth_manager = AuthManager.from_file()
+        _auth_manager = AuthManager.load()
     return _auth_manager
 
 
@@ -424,6 +424,23 @@ class ChannelConfigRegistry:
             ).fetchone()
         return row is not None
 
+    def _auth_profile_errors(self, profile_id, where: str) -> list[str]:
+        """Reject unknown auth-profile ids at validation time (save and build).
+
+        Profiles come from ``config/auth_profiles.json`` merged with the
+        ``INT_AUTH_PROFILES`` env var; channel configs only store the id, so a
+        typo must fail here rather than on the first outbound request.
+        """
+        if not profile_id:
+            return []
+        mgr = getattr(self, "auth", None)
+        if mgr is None or not mgr.has_profile(profile_id):
+            return [
+                f"{where}: auth profile {profile_id!r} does not exist "
+                f"(define it in config/auth_profiles.json or {AUTH_ENV_VAR})"
+            ]
+        return []
+
     # --- channel CRUD ------------------------------------------------------
 
     def save_channel_definition(self, definition: dict) -> None:
@@ -584,6 +601,15 @@ class ChannelConfigRegistry:
             errors.append("mllp destination requires destination_config.host and port")
         if dest == "sftp" and not dc.get("host"):
             errors.append("sftp destination requires destination_config.host")
+
+        # Auth profiles are referenced by id; only validate for the transport /
+        # destination types that actually consume them.
+        if transport == "http_poller":
+            errors.extend(self._auth_profile_errors(
+                tc.get("auth_profile_id"), "inbound_transport_config"))
+        if dest == "http":
+            errors.extend(self._auth_profile_errors(
+                dc.get("auth_profile_id"), "destination_config"))
 
         return errors
 

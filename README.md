@@ -18,10 +18,10 @@ This repository is shared for portfolio and demonstration purposes only. No lice
 
 ```bash
 pip install -r requirements.txt   # flask, requests, SQLAlchemy, paramiko, pydantic, pytest
-cp config/auth_profiles.json.example config/auth_profiles.json  # already done; edit with real secrets
+cp config/auth_profiles.json.example config/auth_profiles.json  # create it locally (git-ignored); add real secrets
 ```
 
-`config/auth_profiles.json` is git-ignored. Channels reference a profile by `auth_profile_id` — the actual API keys/tokens never live in the channel config, only in this file.
+`config/auth_profiles.json` is git-ignored; alternatively set `INT_AUTH_PROFILES` to a JSON `{"profiles": [...]}` blob (env entries override the file by id). Channels reference a profile by `auth_profile_id` — the editor shows a dropdown of loaded profiles and save-time validation rejects unknown ids. The actual API keys/tokens never live in the channel config, only in this file.
 
 ## Running
 

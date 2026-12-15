@@ -275,7 +275,7 @@ _TRANSPORT_FIELDS = {
     "http_poller": [
         ("url", "Poll URL *", "text", "", "https://...", True),
         ("interval_s", "Interval (s)", "number", "10", "", False),
-        ("auth_profile_id", "Auth Profile ID", "text", "", "from config/auth_profiles.json", False),
+        ("auth_profile_id", "Auth Profile", "select", "", "config/auth_profiles.json / INT_AUTH_PROFILES", False),
         ("max_queue_depth", "Max Queue Depth", "number", "", "0 = unlimited", False),
         ("idempotency_key_field", "Idempotency Key Field", "text", "", "JSON field name for dedup", False),
     ],
@@ -309,7 +309,7 @@ _DESTINATION_FIELDS = {
     "http": [
         ("endpoint_url", "Endpoint URL *", "text", "", "https://...", True),
         ("method", "HTTP Method", "select:POST,PUT,PATCH", "POST", "", False),
-        ("auth_profile_id", "Auth Profile ID", "text", "", "from config/auth_profiles.json", False),
+        ("auth_profile_id", "Auth Profile", "select", "", "config/auth_profiles.json / INT_AUTH_PROFILES", False),
         ("headers", "Headers (JSON)", "textarea", "", '{"Authorization":"Bearer ..."}', False),
         ("timeout_s", "Timeout (s)", "number", "5", "", False),
     ],
@@ -338,7 +338,35 @@ _DEST_LABELS = {"http": "HTTP Client", "mllp": "MLLP Client", "sftp": "SFTP Clie
 _SECRET_FIELD_TYPES = {"password"}
 
 
+def _auth_profile_field(default, current_value):
+    """Build the auth-profile <select> from the loaded profiles (file + env).
+
+    A stored id that is no longer defined is kept visible (so it can be fixed)
+    instead of silently disappearing from the form; saving it will then fail
+    validation with a clear message.
+    """
+    ids: list[str] = []
+    try:
+        mgr = getattr(registry, "auth", None)
+        if mgr is not None:
+            ids = sorted(mgr.list_profile_ids())
+    except Exception:
+        ids = []
+    cur = current_value if current_value is not None else (default or "")
+    if cur and cur not in ids:
+        ids = ids + [cur]
+    options = [{"value": "", "label": "(none)"}]
+    options += [{"value": pid, "label": pid} for pid in ids]
+    return {
+        "name": "auth_profile_id", "label": "Auth Profile", "ftype": "select",
+        "default": default, "placeholder": "", "required": False,
+        "value": cur, "options": options,
+    }
+
+
 def _make_field_dict(name, label, ftype, default, placeholder, required, current_value=None):
+    if name == "auth_profile_id":
+        return _auth_profile_field(default, current_value)
     if ftype in _SECRET_FIELD_TYPES:
         # Never reflect the real stored secret back into the page.
         return {

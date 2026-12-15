@@ -5,6 +5,7 @@ import pytest
 
 from core.message import Envelope
 from core.queue import PersistentQueue
+from core.auth_manager import AuthManager, AuthProfile
 from engine.config_loader import (
     ChannelConfigRegistry,
     ConfigValidationError,
@@ -125,6 +126,28 @@ def test_valid_channel_validates_clean(tmp_path):
     assert r.validate_channel_definition(_valid()) == []
     assert r.validate_channel_definition(_valid(pipeline=[
         _transform_step(), _filter_step(), _assert_step()])) == []
+
+
+def test_unknown_auth_profile_rejected_for_http_destination(tmp_path):
+    r = _registry(tmp_path)
+    r.auth = AuthManager({"lis": AuthProfile(
+        id="lis", type="api_key", header_name="X-API-Key", api_key="secret")})
+
+    d = _valid()
+    d["destination_config"] = dict(d["destination_config"], auth_profile_id="ghost")
+    assert any("auth profile" in e for e in r.validate_channel_definition(d))
+
+    d["destination_config"]["auth_profile_id"] = "lis"
+    assert r.validate_channel_definition(d) == []
+
+
+def test_unknown_auth_profile_rejected_for_http_poller(tmp_path):
+    r = _registry(tmp_path)
+    r.auth = AuthManager({})
+    d = _valid()
+    d["inbound_transport"] = "http_poller"
+    d["inbound_transport_config"] = {"url": "http://x", "auth_profile_id": "ghost"}
+    assert any("auth profile" in e for e in r.validate_channel_definition(d))
 
 
 def test_unknown_codec_rejected(tmp_path):

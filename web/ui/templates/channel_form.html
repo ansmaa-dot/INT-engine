@@ -6,6 +6,14 @@
   <input type="checkbox" name="{{ fid }}"{% if val|string in ('True','true','1','on') %} checked{% endif %}{% if f.required %} required{% endif %}>
   {{ f.label }}
 </label>
+{%- elif f.options is defined and f.options -%}
+<label class="cf-label">{{ f.label }}
+  <select name="{{ fid }}" class="cf-input"{% if f.required %} required{% endif %}>
+    {%- for o in f.options -%}
+    <option value="{{ o.value }}"{% if o.value == val|string %} selected{% endif %}>{{ o.label }}</option>
+    {%- endfor -%}
+  </select>
+</label>
 {%- elif f.ftype.startswith('select:') -%}
 <label class="cf-label">{{ f.label }}
   <select name="{{ fid }}" class="cf-input"{% if f.required %} required{% endif %}>

@@ -1,9 +1,12 @@
 """
 Resolves credentials for any HTTP-facing node (destination, poller, webhook
-verification). Profiles are loaded once at startup from config/auth_profiles.json
-(git-ignored) or environment variables — NEVER from the channel definitions in
-the database, so channel configs stay safe to inspect/export without leaking
-secrets. Channel rows only ever store an `auth_profile_id` reference.
+verification). Profiles are loaded once at startup from
+``config/auth_profiles.json`` (git-ignored, resolved relative to the repo, not
+the process CWD) and optionally merged with JSON in the ``INT_AUTH_PROFILES``
+environment variable (env entries override file entries by profile id) — NEVER
+from the channel definitions in the database, so channel configs stay safe to
+inspect/export without leaking secrets. Channel rows only ever store an
+``auth_profile_id`` reference.
 """
 import base64
 import json
@@ -14,6 +17,15 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import requests
+
+#: Default profile file: ``<repo>/config/auth_profiles.json``, resolved relative
+#: to the repository (not the process CWD) so daemons started from another
+#: working directory still find it.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_PATH = os.path.join(_REPO_ROOT, "config", "auth_profiles.json")
+
+#: Optional JSON env override, merged over the file (by profile id; env wins).
+ENV_VAR = "INT_AUTH_PROFILES"
 
 
 @dataclass
@@ -35,6 +47,25 @@ class AuthProfile:
         return cls(**{k: d.get(k) for k in cls.__dataclass_fields__})
 
 
+def _parse_profiles(entries, source: str) -> dict[str, "AuthProfile"]:
+    """Turn a list of profile dicts into ``{id: AuthProfile}``.
+
+    Accepts either a bare list or the ``{"profiles": [...]}`` shape used by the
+    file; raises ``ValueError`` (never leaking secret values) on malformed input.
+    """
+    if not isinstance(entries, list):
+        raise ValueError(f"{source}: 'profiles' must be a JSON array")
+    profiles: dict[str, AuthProfile] = {}
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{source}: profile {i} must be a JSON object")
+        pid = entry.get("id")
+        if not pid:
+            raise ValueError(f"{source}: profile {i} is missing 'id'")
+        profiles[str(pid)] = AuthProfile.from_dict(entry)
+    return profiles
+
+
 class _CachedToken:
     __slots__ = ("token", "expires_at")
 
@@ -54,15 +85,49 @@ class AuthManager:
         self._locks_guard = threading.Lock()
 
     @classmethod
-    def from_file(cls, path: str = "config/auth_profiles.json") -> "AuthManager":
-        profiles = {}
-        if os.path.exists(path):
-            with open(path, "r") as f:
-                raw = json.load(f)
-            for entry in raw.get("profiles", []):
-                p = AuthProfile.from_dict(entry)
-                profiles[p.id] = p
-        return cls(profiles)
+    def from_file(cls, path: Optional[str] = None) -> "AuthManager":
+        """Load profiles from *path* (default: the repo's auth_profiles.json).
+
+        A missing file yields an empty manager (the app still boots); malformed
+        JSON or a bad profile list raises ``ValueError``.
+        """
+        path = path or DEFAULT_PATH
+        if not os.path.exists(path):
+            return cls({})
+        with open(path, "r") as f:
+            raw = json.load(f)
+        entries = raw.get("profiles", []) if isinstance(raw, dict) else raw
+        return cls(_parse_profiles(entries, f"auth file {path!r}"))
+
+    @classmethod
+    def from_env(cls, var: str = ENV_VAR) -> "AuthManager":
+        """Load profiles from JSON in environment variable *var*.
+
+        Expected shape: ``{"profiles": [ {...}, ... ]}`` (a bare JSON list is
+        also accepted). Unset/empty var yields an empty manager; malformed JSON
+        raises ``ValueError`` without echoing any secret values.
+        """
+        raw = os.environ.get(var)
+        if not raw:
+            return cls({})
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{var} is not valid JSON: {e.msg}") from e
+        entries = data.get("profiles", []) if isinstance(data, dict) else data
+        return cls(_parse_profiles(entries, var))
+
+    @classmethod
+    def load(cls, path: Optional[str] = None, env_var: str = ENV_VAR) -> "AuthManager":
+        """File profiles merged with env profiles (env wins by profile id)."""
+        mgr = cls.from_file(path)
+        mgr._profiles.update(cls.from_env(env_var)._profiles)
+        return mgr
+
+    @staticmethod
+    def default_path() -> str:
+        """Absolute path to the default profiles file."""
+        return DEFAULT_PATH
 
     def list_profile_ids(self) -> list[str]:
         return list(self._profiles.keys())

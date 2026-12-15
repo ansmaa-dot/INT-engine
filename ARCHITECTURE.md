@@ -403,12 +403,15 @@ they never serialize. Invalid content (a dict) is rejected with `TypeError`.
 
 ## 12. Auth manager (`core/auth_manager.py`)
 
-Credentials live **only** in `config/auth_profiles.json` (git-ignored), never in
-channel config — channel rows reference an `auth_profile_id`. Supported types:
-`none`, `api_key`, `basic`, `bearer_static`,
-`oauth2_client_credentials` (with cached + per-profile-locked token refresh so a
-burst of expired tokens doesn't each fire a refresh call). `invalidate()` lets
-an HTTP destination drop a stale token and retry once.
+Credentials live **only** in `config/auth_profiles.json` (git-ignored; resolved
+relative to the repo, not the process CWD) merged with an optional
+`INT_AUTH_PROFILES` JSON env var (env wins by profile id), never in channel
+config — channel rows reference an `auth_profile_id`. The editor renders that
+field as a dropdown of the loaded profiles, and `validate_channel_definition()`
+rejects unknown ids at save time. Supported types: `none`, `api_key`, `basic`,
+`bearer_static`, `oauth2_client_credentials` (with cached + per-profile-locked
+token refresh so a burst of expired tokens doesn't each fire a refresh call).
+`invalidate()` lets an HTTP destination drop a stale token and retry once.
 
 ## 13. Queue and reliability (`core/queue.py`)
 
